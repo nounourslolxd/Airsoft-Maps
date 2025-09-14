@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Carte des événements</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body, html {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+        }
+        #map {
+            height: 100%;
+            width: 100%;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0,0,0,0.6);
+            backdrop-filter: blur(5px);
+            justify-content: center;
+            align-items: center;
+        }
+        .modal-content {
+            background-color: #fefefe;
+            padding: 24px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            max-width: 90%;
+            width: 400px;
+            animation: fadeIn 0.3s ease-out;
+            border: 2px solid #e2e8f0;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.95); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .form-input {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 12px;
+            border-radius: 8px;
+            border: 1px solid #cbd5e0;
+            transition: border-color 0.2s;
+        }
+        .form-input:focus {
+            outline: none;
+            border-color: #6366f1;
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+        }
+        .btn-primary {
+            background-color: #6366f1;
+            color: white;
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .btn-primary:hover {
+            background-color: #4f46e5;
+        }
+        .btn-secondary {
+            background-color: #e2e8f0;
+            color: #4a5568;
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .btn-secondary:hover {
+            background-color: #cbd5e0;
+        }
+        .event-box {
+            position: absolute;
+            background-color: white;
+            border-radius: 8px;
+            padding: 16px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            max-width: 250px;
+            min-width: 180px;
+            z-index: 999;
+            transform: translate(-50%, -100%);
+            border: 1px solid #e2e8f0;
+            display: none;
+        }
+        .event-box::after {
+            content: '';
+            position: absolute;
+            bottom: -10px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 10px solid transparent;
+            border-right: 10px solid transparent;
+            border-top: 10px solid white;
+        }
+        .alert-box {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background-color: #fefcbf;
+            border: 1px solid #fbd38d;
+            border-radius: 8px;
+            padding: 16px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            z-index: 1001;
+            display: none;
+            animation: slideIn 0.5s ease-out;
+        }
+        @keyframes slideIn {
+            from { right: -300px; opacity: 0; }
+            to { right: 20px; opacity: 1; }
+        }
+        .user-id-box {
+            position: fixed;
+            bottom: 10px;
+            left: 10px;
+            background-color: #f7fafc;
+            border: 1px solid #e2e8f0;
+            padding: 8px;
+            border-radius: 8px;
+            font-size: 12px;
+            color: #4a5568;
+            z-index: 1000;
+        }
+        .app-controls {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            z-index: 1000;
+        }
+        .app-controls button {
+            background-color: white;
+            border-radius: 8px;
+            padding: 8px 16px;
+            border: 1px solid #cbd5e0;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .app-controls button:hover {
+            background-color: #f7fafc;
+        }
+        /* Style pour le bouton d'affichage de la liste */
+        #show-events-btn {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 1000;
+            background-color: white;
+            border-radius: 8px;
+            padding: 8px 16px;
+            border: 1px solid #cbd5e0;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        #show-events-btn:hover {
+            background-color: #f7fafc;
+        }
+        /* Style pour le panneau de la liste d'événements */
+        #event-list-panel {
+            position: fixed;
+            top: 60px;
+            left: 10px;
+            z-index: 1000;
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            width: 300px;
+            max-height: calc(100vh - 80px);
+            overflow-y: auto;
+            display: none; /* Masqué par défaut */
+            animation: slideInLeft 0.3s ease-out;
+            border: 2px solid #e2e8f0;
+        }
+        @keyframes slideInLeft {
+            from { transform: translateX(-100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        .event-list-item {
+            padding: 12px 16px;
+            cursor: pointer;
+            border-bottom: 1px solid #e2e8f0;
+            transition: background-color 0.2s;
+        }
+        .event-list-item:hover {
+            background-color: #f7fafc;
+        }
+        .event-list-item:last-child {
+            border-bottom: none;
+        }
+
+        #hover-event-box {
+            position: absolute;
+            z-index: 100;
+            pointer-events: none;
+            display: none;
+            transform: translate(-50%, -110%);
+        }
+        #hover-event-box img {
+            width: 200px;
+            height: 100px;
+            object-fit: cover;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+        }
+        #hover-event-box p {
+            background-color: white;
+            padding: 8px;
+            border-radius: 8px;
+            text-align: center;
+            font-weight: bold;
+            margin-top: 5px;
+            white-space: nowrap;
+        }
+        .event-photo-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+            gap: 8px;
+        }
+        .event-photo-grid img {
+            width: 100%;
+            height: 100px;
+            object-fit: cover;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body class="bg-gray-100">
+
+    <!-- Boutons de contrôle de l'application -->
+    <div class="app-controls flex items-center space-x-2">
+        <button id="auth-button" class="btn-primary" style="display:none;">Connexion</button>
+        <button id="logout-button" class="btn-secondary" style="display:none;">Déconnexion</button>
+    </div>
+
+    <!-- Bouton pour afficher la liste des événements -->
+    <button id="show-events-btn" style="display:none;">Afficher les événements</button>
+
+    <!-- Panneau de la liste des événements -->
+    <div id="event-list-panel">
+        <h3 class="p-4 text-lg font-bold">Liste des événements</h3>
+        
+        <!-- Section de filtrage -->
+        <div class="p-4 border-b border-gray-200">
+            <h4 class="text-base font-semibold mb-2">Filtrer par localisation</h4>
+            <div class="flex flex-col space-y-2">
+                <input type="text" id="location-filter-input" placeholder="Entrez une ville ou une adresse" class="form-input">
+                <button id="filter-by-address-btn" class="btn-primary">Filtrer par adresse</button>
+                <button id="filter-by-my-location-btn" class="btn-secondary">Filtrer par ma position</button>
+            </div>
+            <p id="filter-status" class="mt-2 text-sm text-gray-500"></p>
+        </div>
+
+        <ul id="events-list" class="list-none p-0 m-0">
+            <!-- Les événements seront insérés ici par JavaScript -->
+        </ul>
+    </div>
+
+    <!-- Conteneur de la carte Google Maps -->
+    <div id="map"></div>
+    
+    <!-- Hover box for event banner -->
+    <div id="hover-event-box">
+        <img id="hover-banner-image" src="" alt="Event Banner">
+        <p id="hover-event-title"></p>
+    </div>
+
+    <!-- Boîte de dialogue pour la connexion / inscription -->
+    <div id="auth-modal" class="modal">
+        <div class="modal-content text-center">
+            <h2 class="text-2xl font-bold mb-4">Connexion ou Inscription</h2>
+            <form id="auth-form" class="space-y-4">
+                <div>
+                    <input type="email" id="auth-email" class="form-input" placeholder="Email" required>
+                </div>
+                <div>
+                    <input type="password" id="auth-password" class="form-input" placeholder="Mot de passe" required>
+                </div>
+                <div class="flex justify-between space-x-2">
+                    <button type="submit" id="auth-submit-btn" class="btn-primary flex-1">Se connecter</button>
+                    <button type="button" id="auth-register-btn" class="btn-secondary flex-1">S'inscrire</button>
+                </div>
+            </form>
+            <p id="auth-error" class="mt-4 text-sm text-red-500"></p>
+        </div>
+    </div>
+
+    <!-- Boîte de dialogue pour créer un événement -->
+    <div id="event-modal" class="modal">
+        <div class="modal-content">
+            <h2 class="text-2xl font-bold mb-4">Créer un événement</h2>
+            <form id="event-form" class="space-y-4">
+                <div>
+                    <label for="event-title" class="block text-sm font-medium text-gray-700">Titre de l'événement</label>
+                    <input type="text" id="event-title" class="form-input" required>
+                </div>
+                <div>
+                    <label for="event-banner" class="block text-sm font-medium text-gray-700">URL de la bannière</label>
+                    <input type="url" id="event-banner" class="form-input" placeholder="https://example.com/banner.jpg" required>
+                </div>
+                <div>
+                    <label for="event-photos" class="block text-sm font-medium text-gray-700">URL des photos (séparées par une virgule)</label>
+                    <textarea id="event-photos" class="form-input" rows="2" placeholder="https://example.com/photo1.jpg, https://example.com/photo2.jpg"></textarea>
+                </div>
+                <div>
+                    <label for="event-date" class="block text-sm font-medium text-gray-700">Date</label>
+                    <input type="date" id="event-date" class="form-input" required>
+                </div>
+                <div>
+                    <label for="event-time" class="block text-sm font-medium text-gray-700">Heure</label>
+                    <input type="time" id="event-time" class="form-input" required>
+                </div>
+                <div>
+                    <label for="event-rules" class="block text-sm font-medium text-gray-700">Règlement</label>
+                    <textarea id="event-rules" class="form-input" rows="3" required></textarea>
+                </div>
+                <div>
+                    <label for="event-price" class="block text-sm font-medium text-gray-700">Prix</label>
+                    <input type="number" id="event-price" class="form-input" required>
+                </div>
+                <div>
+                    <label for="event-players" class="block text-sm font-medium text-gray-700">Nombre de joueurs</label>
+                    <input type="number" id="event-players" class="form-input" required>
+                </div>
+                <div class="flex justify-end space-x-2">
+                    <button type="button" id="cancel-event-btn" class="btn-secondary">Annuler</button>
+                    <button type="submit" class="btn-primary">Créer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Boîte de dialogue pour les détails de l'événement (au clic sur le marqueur) -->
+    <div id="event-details-modal" class="modal">
+        <div class="modal-content">
+            <h2 id="details-title" class="text-2xl font-bold mb-2"></h2>
+            <img id="details-banner" class="w-full h-32 object-cover rounded-md mb-4" src="" alt="Event Banner">
+            <p class="mb-2"><strong class="font-semibold">Date:</strong> <span id="details-date"></span></p>
+            <p class="mb-2"><strong class="font-semibold">Heure:</strong> <span id="details-time"></span></p>
+            <p class="mb-2"><strong class="font-semibold">Règlement:</strong> <span id="details-rules"></span></p>
+            <p class="mb-2"><strong class="font-semibold">Prix:</strong> <span id="details-price"></span></p>
+            <p class="mb-2"><strong class="font-semibold">Joueurs:</strong> <span id="details-players"></span></p>
+            <p class="mb-4"><strong class="font-semibold">Inscrits:</strong> <span id="details-signups"></span></p>
+            <h3 class="text-xl font-bold mb-2">Photos</h3>
+            <div id="details-photos" class="event-photo-grid mb-4"></div>
+            <div class="flex justify-end space-x-2">
+                <button id="signup-event-btn" class="btn-primary">S'inscrire</button>
+                <button id="cancel-details-btn" class="btn-secondary">Fermer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Boîte d'alerte personnalisée -->
+    <div id="custom-alert" class="alert-box">
+        <p id="alert-message"></p>
+    </div>
+    
+    <!-- Affiche l'ID de l'utilisateur pour le débogage et la collaboration -->
+    <div id="user-id-display" class="user-id-box">ID Utilisateur: Chargement...</div>
+
+    <!-- Scripts Firebase et Google Maps -->
+    <script type="module">
+        import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInWithCustomToken, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, onSnapshot, updateDoc, arrayUnion, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        // Configuration Firebase
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // Initialisation de l'application Firebase
+        const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // Variables globales
+        let map;
+        let infoWindow;
+        let eventModal = document.getElementById('event-modal');
+        let detailsModal = document.getElementById('event-details-modal');
+        let authModal = document.getElementById('auth-modal');
+        let userIdDisplay = document.getElementById('user-id-display');
+        let logoutButton = document.getElementById('logout-button');
+        let authButton = document.getElementById('auth-button');
+        let currentUserId = null;
+        let markers = []; // Tableau pour stocker les marqueurs
+        let events = {}; // Stocke les données des événements par ID
+        let hoverEventBox = document.getElementById('hover-event-box');
+        let hoverTimeout;
+
+        const showEventsBtn = document.getElementById('show-events-btn');
+        const eventListPanel = document.getElementById('event-list-panel');
+        const eventsList = document.getElementById('events-list');
+        const locationFilterInput = document.getElementById('location-filter-input');
+        const filterByAddressBtn = document.getElementById('filter-by-address-btn');
+        const filterByMyLocationBtn = document.getElementById('filter-by-my-location-btn');
+        const filterStatus = document.getElementById('filter-status');
+        let isPanelVisible = false;
+
+        // Flag pour s'assurer que les événements ne sont chargés qu'une seule fois
+        let eventsLoaded = false;
+
+        // Fonction pour afficher la boîte de dialogue de l'événement
+        function showEventModal(location) {
+            eventModal.style.display = 'flex';
+            document.getElementById('event-form').dataset.location = JSON.stringify(location);
+        }
+
+        // Initialisation de Google Maps
+        function initMap() {
+            map = new google.maps.Map(document.getElementById("map"), {
+                center: { lat: 48.8566, lng: 2.3522 },
+                zoom: 10,
+                mapTypeControl: false,
+                streetViewControl: false,
+                fullscreenControl: false
+            });
+            infoWindow = new google.maps.InfoWindow();
+
+            // Gérer le clic sur la carte pour créer un événement
+            map.addListener("click", (mapsMouseEvent) => {
+                if (currentUserId) {
+                    showEventModal(mapsMouseEvent.latLng.toJSON());
+                } else {
+                    showAlert("Veuillez vous connecter pour créer un événement.");
+                }
+            });
+        }
+        window.initMap = initMap;
+
+        // Fonction de calcul de la distance entre deux points (en km)
+        function haversineDistance(coords1, coords2) {
+            const toRad = (x) => x * Math.PI / 180;
+            const R = 6371; // Rayon de la Terre en km
+            const dLat = toRad(coords2.lat - coords1.lat);
+            const dLon = toRad(coords2.lng - coords1.lng);
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                      Math.cos(toRad(coords1.lat)) * Math.cos(toRad(coords2.lat)) *
+                      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return R * c;
+        }
+
+        // Met à jour la liste des événements affichée dans le panneau
+        function updateEventList(filterLocation = null, radiusKm = 50) {
+            eventsList.innerHTML = '';
+            let filteredEvents = Object.values(events);
+
+            if (filterLocation) {
+                filteredEvents = Object.values(events).filter(eventData => {
+                    const eventLocation = eventData.location;
+                    const distance = haversineDistance(filterLocation, eventLocation);
+                    return distance <= radiusKm;
+                });
+                if (filteredEvents.length === 0) {
+                    filterStatus.textContent = 'Aucun événement trouvé dans ce rayon.';
+                } else {
+                    filterStatus.textContent = `${filteredEvents.length} événements trouvés.`;
+                }
+            } else {
+                filterStatus.textContent = '';
+            }
+
+            if (filteredEvents.length === 0) {
+                eventsList.innerHTML = '<li class="p-4 text-gray-500">Aucun événement trouvé.</li>';
+                return;
+            }
+            filteredEvents.forEach(eventData => {
+                const li = document.createElement('li');
+                li.className = 'event-list-item';
+                li.textContent = eventData.title;
+                li.addEventListener('click', () => {
+                    map.panTo(new google.maps.LatLng(eventData.location.lat, eventData.location.lng));
+                    map.setZoom(12);
+                    eventListPanel.style.display = 'none';
+                    isPanelVisible = false;
+                });
+                eventsList.appendChild(li);
+            });
+        }
+
+        // Gérer le filtrage par adresse
+        filterByAddressBtn.addEventListener('click', () => {
+            const address = locationFilterInput.value;
+            if (!address) {
+                showAlert("Veuillez entrer une adresse ou une ville.");
+                return;
+            }
+            filterStatus.textContent = 'Recherche en cours...';
+            const geocoder = new google.maps.Geocoder();
+            geocoder.geocode({ address: address }, (results, status) => {
+                if (status === 'OK') {
+                    const location = results[0].geometry.location;
+                    updateEventList({ lat: location.lat(), lng: location.lng() });
+                } else {
+                    filterStatus.textContent = 'Adresse non trouvée.';
+                    showAlert("L'adresse n'a pas pu être trouvée.");
+                }
+            });
+        });
+
+        // Gérer le filtrage par position actuelle
+        filterByMyLocationBtn.addEventListener('click', () => {
+            if (navigator.geolocation) {
+                filterStatus.textContent = 'Obtention de votre position...';
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        const location = {
+                            lat: position.coords.latitude,
+                            lng: position.coords.longitude
+                        };
+                        updateEventList(location);
+                        map.panTo(new google.maps.LatLng(location.lat, location.lng));
+                        map.setZoom(12);
+                    },
+                    (error) => {
+                        filterStatus.textContent = 'Erreur de géolocalisation.';
+                        showAlert("Erreur de géolocalisation. Veuillez autoriser l'accès à votre position.");
+                    }
+                );
+            } else {
+                showAlert("Votre navigateur ne supporte pas la géolocalisation.");
+            }
+        });
+
+        // Gérer la soumission du formulaire de création d'événement
+        document.getElementById('event-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const location = JSON.parse(e.target.dataset.location);
+            const photoUrlsString = document.getElementById('event-photos').value;
+            const photoUrls = photoUrlsString.split(',').map(url => url.trim()).filter(url => url);
+
+            const eventData = {
+                title: document.getElementById('event-title').value,
+                bannerUrl: document.getElementById('event-banner').value,
+                photoUrls: photoUrls,
+                date: document.getElementById('event-date').value,
+                time: document.getElementById('event-time').value,
+                rules: document.getElementById('event-rules').value,
+                price: parseFloat(document.getElementById('event-price').value),
+                maxPlayers: parseInt(document.getElementById('event-players').value, 10),
+                location: location,
+                creatorId: currentUserId,
+                signups: []
+            };
+
+            try {
+                const collectionPath = `/artifacts/${appId}/public/data/events`;
+                const newEventRef = doc(collection(db, collectionPath));
+                await setDoc(newEventRef, eventData);
+                eventModal.style.display = 'none';
+                e.target.reset();
+                showAlert("Événement créé avec succès !");
+            } catch (error) {
+                console.error("Erreur lors de la création de l'événement : ", error);
+                showAlert("Erreur lors de la création de l'événement. Veuillez réessayer.");
+            }
+        });
+
+        // Gérer l'inscription à un événement
+        document.getElementById('signup-event-btn').addEventListener('click', async () => {
+            const eventId = detailsModal.dataset.eventId;
+            if (!currentUserId) {
+                showAlert("Veuillez vous connecter pour vous inscrire à un événement.");
+                return;
+            }
+            if (!events[eventId]) {
+                showAlert("Événement introuvable.");
+                return;
+            }
+
+            try {
+                const eventRef = doc(db, `/artifacts/${appId}/public/data/events`, eventId);
+                const eventData = events[eventId];
+                const currentSignups = eventData.signups;
+                const maxPlayers = eventData.maxPlayers;
+
+                if (currentSignups.length >= maxPlayers) {
+                    showAlert("Cet événement est complet.");
+                    return;
+                }
+                
+                if (currentSignups.includes(currentUserId)) {
+                    showAlert("Vous êtes déjà inscrit à cet événement.");
+                    return;
+                }
+
+                await updateDoc(eventRef, {
+                    signups: arrayUnion(currentUserId)
+                });
+                detailsModal.style.display = 'none';
+                showAlert("Vous êtes inscrit à cet événement !");
+            } catch (error) {
+                console.error("Erreur lors de l'inscription : ", error);
+                showAlert("Erreur lors de l'inscription. Veuillez réessayer.");
+            }
+        });
+        
+        // Fermer les boîtes de dialogue
+        document.getElementById('cancel-event-btn').addEventListener('click', () => {
+            eventModal.style.display = 'none';
+        });
+        document.getElementById('cancel-details-btn').addEventListener('click', () => {
+            detailsModal.style.display = 'none';
+        });
+
+        // Fonction pour afficher une boîte d'alerte personnalisée
+        function showAlert(message) {
+            const alertBox = document.getElementById('custom-alert');
+            const alertMessage = document.getElementById('alert-message');
+            alertMessage.textContent = message;
+            alertBox.style.display = 'block';
+            setTimeout(() => {
+                alertBox.style.display = 'none';
+            }, 3000);
+        }
+
+        // Fonction pour afficher les détails de l'événement
+        function showEventDetails(eventId, eventData) {
+            document.getElementById('details-title').textContent = eventData.title;
+            document.getElementById('details-banner').src = eventData.bannerUrl;
+            document.getElementById('details-banner').onerror = function() {
+                this.src = "https://placehold.co/400x200/cccccc/ffffff?text=Image+non+disponible";
+            };
+            document.getElementById('details-date').textContent = eventData.date;
+            document.getElementById('details-time').textContent = eventData.time;
+            document.getElementById('details-rules').textContent = eventData.rules;
+            document.getElementById('details-price').textContent = `${eventData.price} €`;
+            document.getElementById('details-players').textContent = eventData.maxPlayers;
+            document.getElementById('details-signups').textContent = `${eventData.signups.length} / ${eventData.maxPlayers}`;
+            
+            const photosContainer = document.getElementById('details-photos');
+            photosContainer.innerHTML = '';
+            if (eventData.photoUrls && eventData.photoUrls.length > 0) {
+                eventData.photoUrls.forEach(url => {
+                    const img = document.createElement('img');
+                    img.src = url;
+                    img.alt = eventData.title;
+                    img.onerror = function() {
+                        this.src = "https://placehold.co/100x100/cccccc/ffffff?text=Image+non+disponible";
+                    };
+                    photosContainer.appendChild(img);
+                });
+            } else {
+                photosContainer.innerHTML = '<p class="text-gray-500">Pas de photos disponibles.</p>';
+            }
+
+            detailsModal.dataset.eventId = eventId;
+            detailsModal.style.display = 'flex';
+        }
+
+        // Gérer la visibilité du panneau de la liste d'événements
+        showEventsBtn.addEventListener('click', () => {
+            isPanelVisible = !isPanelVisible;
+            eventListPanel.style.display = isPanelVisible ? 'block' : 'none';
+        });
+
+        // Gestion de l'authentification
+        authButton.addEventListener('click', () => {
+            authModal.style.display = 'flex';
+        });
+
+        logoutButton.addEventListener('click', async () => {
+            await signOut(auth);
+            showAlert("Déconnexion réussie.");
+        });
+
+        document.getElementById('auth-register-btn').addEventListener('click', async () => {
+            const email = document.getElementById('auth-email').value;
+            const password = document.getElementById('auth-password').value;
+            try {
+                await createUserWithEmailAndPassword(auth, email, password);
+                authModal.style.display = 'none';
+                showAlert("Inscription réussie !");
+            } catch (error) {
+                const authError = document.getElementById('auth-error');
+                authError.textContent = `Erreur: ${error.message}`;
+            }
+        });
+
+        document.getElementById('auth-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('auth-email').value;
+            const password = document.getElementById('auth-password').value;
+            try {
+                await signInWithEmailAndPassword(auth, email, password);
+                authModal.style.display = 'none';
+                showAlert("Connexion réussie !");
+            } catch (error) {
+                const authError = document.getElementById('auth-error');
+                authError.textContent = `Erreur: ${error.message}`;
+            }
+        });
+        
+        // Charger Google Maps API de manière dynamique
+        function loadMapsScript() {
+            // NOTE: This API key is an example. For the map to work outside this environment,
+            // you must replace it with a valid Google Maps API key from your own account.
+            const googleMapsApiKey = "AIzaSyCOXVVA07BbVpPMiDPDoloJkyYx7Vq7cek"; 
+            const script = document.createElement('script');
+            script.src = `https://maps.googleapis.com/maps/api/js?key=${googleMapsApiKey}&callback=initMap&libraries=places,geocoding`;
+            script.async = true;
+            document.head.appendChild(script);
+        }
+        
+        // Listener for real-time events from Firestore
+        function listenToEvents() {
+            const collectionPath = `/artifacts/${appId}/public/data/events`;
+            onSnapshot(collection(db, collectionPath), (snapshot) => {
+                // Clear existing markers
+                for (let i = 0; i < markers.length; i++) {
+                    markers[i].setMap(null);
+                }
+                markers = [];
+                events = {};
+                
+                snapshot.forEach(doc => {
+                    const eventData = doc.data();
+                    const eventId = doc.id;
+                    events[eventId] = eventData;
+                    const latLng = eventData.location;
+
+                    const marker = new google.maps.Marker({
+                        position: latLng,
+                        map: map,
+                        title: eventData.title,
+                        icon: {
+                            url: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="red" /></svg>`,
+                            scaledSize: new google.maps.Size(25, 25)
+                        }
+                    });
+                    
+                    marker.set('eventId', eventId);
+                    marker.set('eventData', eventData);
+
+                    // Add click listener to show event details
+                    marker.addListener('click', () => {
+                        showEventDetails(eventId, eventData);
+                    });
+
+                    // Add hover listeners to show banner
+                    marker.addListener('mouseover', (e) => {
+                        clearTimeout(hoverTimeout);
+                        hoverEventBox.style.display = 'block';
+                        hoverEventBox.style.left = `${e.pixel.x}px`;
+                        hoverEventBox.style.top = `${e.pixel.y}px`;
+                        document.getElementById('hover-event-title').textContent = eventData.title;
+                        const hoverBannerImage = document.getElementById('hover-banner-image');
+                        hoverBannerImage.src = eventData.bannerUrl;
+                        hoverBannerImage.onerror = function() {
+                            this.src = "https://placehold.co/200x100/cccccc/ffffff?text=Image+non+disponible";
+                        };
+                    });
+                    marker.addListener('mouseout', () => {
+                        hoverTimeout = setTimeout(() => {
+                            hoverEventBox.style.display = 'none';
+                        }, 200);
+                    });
+                    
+                    markers.push(marker);
+                });
+                
+                // Update the event list in the panel
+                updateEventList();
+            });
+        }
+        
+        // Fonction pour initialiser l'authentification
+        function initializeAuth() {
+            onAuthStateChanged(auth, (user) => {
+                if (user) {
+                    currentUserId = user.uid;
+                    userIdDisplay.textContent = `ID Utilisateur: ${user.uid}`;
+                    authButton.style.display = 'none';
+                    logoutButton.style.display = 'inline-block';
+                    showEventsBtn.style.display = 'inline-block';
+                    
+                    if (!eventsLoaded) {
+                        listenToEvents();
+                        eventsLoaded = true;
+                    }
+
+                } else {
+                    currentUserId = null;
+                    userIdDisplay.textContent = 'ID Utilisateur: Non connecté';
+                    authButton.style.display = 'inline-block';
+                    logoutButton.style.display = 'none';
+                    showEventsBtn.style.display = 'none';
+                }
+            });
+
+            (async () => {
+                try {
+                    if (initialAuthToken) {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                } catch (error) {
+                    console.error("Erreur lors de la connexion initiale :", error);
+                    showAlert("Erreur de connexion. Veuillez réessayer.");
+                }
+            })();
+        }
+        
+        window.onload = function () {
+            loadMapsScript();
+            initializeAuth();
+        };
+    </script>
+</body>
+</html>
