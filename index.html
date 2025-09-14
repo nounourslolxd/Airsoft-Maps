@@ -239,7 +239,7 @@
 <body class="bg-gray-100">
 
     <!-- Boutons de contrôle de l'application -->
-    <div class="app-controls flex items-center space-x-2">
+    <div class="app-controls flex items-center space-x-2" style="display: none;">
         <button id="auth-button" class="btn-primary" style="display:none;">Connexion</button>
         <button id="logout-button" class="btn-secondary" style="display:none;">Déconnexion</button>
     </div>
@@ -268,7 +268,7 @@
     </div>
 
     <!-- Conteneur de la carte Google Maps -->
-    <div id="map"></div>
+    <div id="map" style="display: none;"></div>
     
     <!-- Hover box for event banner -->
     <div id="hover-event-box">
@@ -277,7 +277,7 @@
     </div>
 
     <!-- Boîte de dialogue pour la connexion / inscription -->
-    <div id="auth-modal" class="modal">
+    <div id="auth-modal" class="modal" style="display: flex;">
         <div class="modal-content text-center">
             <h2 class="text-2xl font-bold mb-4">Connexion ou Inscription</h2>
             <form id="auth-form" class="space-y-4">
@@ -367,7 +367,7 @@
     </div>
     
     <!-- Affiche l'ID de l'utilisateur pour le débogage et la collaboration -->
-    <div id="user-id-display" class="user-id-box">ID Utilisateur: Chargement...</div>
+    <div id="user-id-display" class="user-id-box" style="display: none;">ID Utilisateur: Chargement...</div>
 
     <!-- Scripts Firebase et Google Maps -->
     <script type="module">
@@ -399,6 +399,9 @@
         let events = {}; // Stocke les données des événements par ID
         let hoverEventBox = document.getElementById('hover-event-box');
         let hoverTimeout;
+        const mapElement = document.getElementById('map');
+        const appControls = document.querySelector('.app-controls');
+
 
         const showEventsBtn = document.getElementById('show-events-btn');
         const eventListPanel = document.getElementById('event-list-panel');
@@ -420,7 +423,7 @@
 
         // Initialisation de Google Maps
         function initMap() {
-            map = new google.maps.Map(document.getElementById("map"), {
+            map = new google.maps.Map(mapElement, {
                 center: { lat: 48.8566, lng: 2.3522 },
                 zoom: 10,
                 mapTypeControl: false,
@@ -783,8 +786,10 @@
                 if (user) {
                     currentUserId = user.uid;
                     userIdDisplay.textContent = `ID Utilisateur: ${user.uid}`;
-                    authButton.style.display = 'none';
-                    logoutButton.style.display = 'inline-block';
+                    userIdDisplay.style.display = 'block';
+                    authModal.style.display = 'none';
+                    appControls.style.display = 'flex';
+                    mapElement.style.display = 'block';
                     showEventsBtn.style.display = 'inline-block';
                     
                     if (!eventsLoaded) {
@@ -795,8 +800,10 @@
                 } else {
                     currentUserId = null;
                     userIdDisplay.textContent = 'ID Utilisateur: Non connecté';
-                    authButton.style.display = 'inline-block';
-                    logoutButton.style.display = 'none';
+                    userIdDisplay.style.display = 'none';
+                    authModal.style.display = 'flex';
+                    appControls.style.display = 'none';
+                    mapElement.style.display = 'none';
                     showEventsBtn.style.display = 'none';
                 }
             });
