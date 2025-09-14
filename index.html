@@ -80,6 +80,17 @@
         .btn-secondary:hover {
             background-color: #cbd5e0;
         }
+        .btn-google {
+            background-color: #db4437;
+            color: white;
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .btn-google:hover {
+            background-color: #c23321;
+        }
         .event-box {
             position: absolute;
             background-color: white;
@@ -151,7 +162,7 @@
         .app-controls button:hover {
             background-color: #f7fafc;
         }
-        /* Style pour le bouton d'affichage de la liste */
+        /* Style for event list button */
         #show-events-btn {
             position: fixed;
             top: 10px;
@@ -167,7 +178,7 @@
         #show-events-btn:hover {
             background-color: #f7fafc;
         }
-        /* Style pour le panneau de la liste d'événements */
+        /* Style for event list panel */
         #event-list-panel {
             position: fixed;
             top: 60px;
@@ -179,7 +190,7 @@
             width: 300px;
             max-height: calc(100vh - 80px);
             overflow-y: auto;
-            display: none; /* Masqué par défaut */
+            display: none;
             animation: slideInLeft 0.3s ease-out;
             border: 2px solid #e2e8f0;
         }
@@ -199,7 +210,6 @@
         .event-list-item:last-child {
             border-bottom: none;
         }
-
         #hover-event-box {
             position: absolute;
             z-index: 100;
@@ -233,6 +243,20 @@
             height: 100px;
             object-fit: cover;
             border-radius: 8px;
+        }
+        .loading-message {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(255, 255, 255, 0.9);
+            padding: 20px 40px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            z-index: 1000;
+            text-align: center;
+            font-size: 1.25rem;
+            font-weight: bold;
         }
     </style>
 </head>
@@ -270,6 +294,11 @@
     <!-- Conteneur de la carte Google Maps -->
     <div id="map" style="display: none;"></div>
     
+    <!-- Message de chargement de la carte -->
+    <div id="map-loading" class="loading-message">
+        Chargement de la carte...
+    </div>
+    
     <!-- Hover box for event banner -->
     <div id="hover-event-box">
         <img id="hover-banner-image" src="" alt="Event Banner">
@@ -292,6 +321,13 @@
                     <button type="button" id="auth-register-btn" class="btn-secondary flex-1">S'inscrire</button>
                 </div>
             </form>
+            <div class="my-4 text-gray-500">- OU -</div>
+            <button id="google-auth-btn" class="btn-google w-full flex items-center justify-center">
+                <svg class="w-5 h-5 mr-2" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path d="M24 9.5c3.54 0 6.78 1.22 9.22 3.65l6.09-6.09C34.01 2.5 29.21 0 24 0 14.58 0 6.45 5.56 2.5 13.5l7.98 6.18C12.44 14.32 17.06 9.5 24 9.5z" fill="#ea4335"/><path d="M46.7 24.5c0-1.57-.15-3.04-.41-4.43H24v8.83h12.5c-.88 4.09-3.9 7.42-7.55 9.68l6.18 4.79c3.78-2.92 6.54-7.46 7.6-12.87z" fill="#4285f4"/><path d="M9.98 29.8c-1.33-4.08-1.33-8.88 0-12.96L2 10.65C.7 14.88 0 19.38 0 24s.7 9.12 2 13.35l7.98-6.18z" fill="#fbbc05"/><path d="M24 48c6.48 0 11.97-2.14 15.96-5.83l-6.18-4.79c-3.5 2.26-6.52 5.59-7.55 9.68H24v-.06z" fill="#34a853"/></svg>
+                Connexion avec Google
+            </button>
+            <!-- Bouton pour le mode invité -->
+            <button id="guest-auth-btn" class="btn-secondary w-full mt-4">Continuer en tant qu'invité</button>
             <p id="auth-error" class="mt-4 text-sm text-red-500"></p>
         </div>
     </div>
@@ -371,21 +407,37 @@
 
     <!-- Scripts Firebase et Google Maps -->
     <script type="module">
-        import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInWithCustomToken, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, doc, setDoc, onSnapshot, updateDoc, arrayUnion, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, onSnapshot, updateDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         
-        // Configuration Firebase
-        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        setLogLevel('debug');
+        
+        // Global variables
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : null);
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
         const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
 
-        // Initialisation de l'application Firebase
-        const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-        const auth = getAuth(app);
-        const db = getFirestore(app);
+        let app;
+        let db;
+        let auth;
 
-        // Variables globales
+        try {
+            app = getApp(appId);
+        } catch (e) {
+            console.log(`Initialising Firebase app with ID ${appId}`);
+            if (firebaseConfig) {
+                app = initializeApp(firebaseConfig, appId);
+            } else {
+                console.error("Error: Firebase config is not available.");
+            }
+        }
+        
+        db = getFirestore(app);
+        auth = getAuth(app);
+        
+        // Application global variables
         let map;
         let infoWindow;
         let eventModal = document.getElementById('event-modal');
@@ -395,14 +447,13 @@
         let logoutButton = document.getElementById('logout-button');
         let authButton = document.getElementById('auth-button');
         let currentUserId = null;
-        let markers = []; // Tableau pour stocker les marqueurs
-        let events = {}; // Stocke les données des événements par ID
+        let isGuestUser = false;
+        let markers = []; 
+        let events = {}; 
         let hoverEventBox = document.getElementById('hover-event-box');
         let hoverTimeout;
         const mapElement = document.getElementById('map');
         const appControls = document.querySelector('.app-controls');
-
-
         const showEventsBtn = document.getElementById('show-events-btn');
         const eventListPanel = document.getElementById('event-list-panel');
         const eventsList = document.getElementById('events-list');
@@ -411,18 +462,23 @@
         const filterByMyLocationBtn = document.getElementById('filter-by-my-location-btn');
         const filterStatus = document.getElementById('filter-status');
         let isPanelVisible = false;
+        let unsubscribe = null;
+        let isMapsScriptLoaded = false;
+        const mapLoadingElement = document.getElementById('map-loading');
 
-        // Flag pour s'assurer que les événements ne sont chargés qu'une seule fois
-        let eventsLoaded = false;
 
-        // Fonction pour afficher la boîte de dialogue de l'événement
+        // Function to show the event creation dialog
         function showEventModal(location) {
             eventModal.style.display = 'flex';
             document.getElementById('event-form').dataset.location = JSON.stringify(location);
         }
 
-        // Initialisation de Google Maps
-        function initMap() {
+        // Google Maps initialization
+        window.initMap = function() {
+            if (isMapsScriptLoaded) return;
+            mapLoadingElement.style.display = 'none';
+            mapElement.style.display = 'block';
+            console.log("Map initialized.");
             map = new google.maps.Map(mapElement, {
                 center: { lat: 48.8566, lng: 2.3522 },
                 zoom: 10,
@@ -432,21 +488,21 @@
             });
             infoWindow = new google.maps.InfoWindow();
 
-            // Gérer le clic sur la carte pour créer un événement
+            // Handle map click to create an event
             map.addListener("click", (mapsMouseEvent) => {
-                if (currentUserId) {
+                if (currentUserId && !isGuestUser) {
                     showEventModal(mapsMouseEvent.latLng.toJSON());
                 } else {
                     showAlert("Veuillez vous connecter pour créer un événement.");
                 }
             });
+            isMapsScriptLoaded = true;
         }
-        window.initMap = initMap;
 
-        // Fonction de calcul de la distance entre deux points (en km)
+        // Haversine distance function (in km)
         function haversineDistance(coords1, coords2) {
             const toRad = (x) => x * Math.PI / 180;
-            const R = 6371; // Rayon de la Terre en km
+            const R = 6371; // Earth's radius in km
             const dLat = toRad(coords2.lat - coords1.lat);
             const dLon = toRad(coords2.lng - coords1.lng);
             const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
@@ -456,7 +512,7 @@
             return R * c;
         }
 
-        // Met à jour la liste des événements affichée dans le panneau
+        // Update the event list displayed in the panel
         function updateEventList(filterLocation = null, radiusKm = 50) {
             eventsList.innerHTML = '';
             let filteredEvents = Object.values(events);
@@ -494,7 +550,7 @@
             });
         }
 
-        // Gérer le filtrage par adresse
+        // Handle filtering by address
         filterByAddressBtn.addEventListener('click', () => {
             const address = locationFilterInput.value;
             if (!address) {
@@ -514,7 +570,7 @@
             });
         });
 
-        // Gérer le filtrage par position actuelle
+        // Handle filtering by current location
         filterByMyLocationBtn.addEventListener('click', () => {
             if (navigator.geolocation) {
                 filterStatus.textContent = 'Obtention de votre position...';
@@ -538,7 +594,7 @@
             }
         });
 
-        // Gérer la soumission du formulaire de création d'événement
+        // Handle event creation form submission
         document.getElementById('event-form').addEventListener('submit', async (e) => {
             e.preventDefault();
             const location = JSON.parse(e.target.dataset.location);
@@ -567,14 +623,18 @@
                 e.target.reset();
                 showAlert("Événement créé avec succès !");
             } catch (error) {
-                console.error("Erreur lors de la création de l'événement : ", error);
+                console.error("Error creating event: ", error);
                 showAlert("Erreur lors de la création de l'événement. Veuillez réessayer.");
             }
         });
 
-        // Gérer l'inscription à un événement
+        // Handle event signup
         document.getElementById('signup-event-btn').addEventListener('click', async () => {
             const eventId = detailsModal.dataset.eventId;
+            if (isGuestUser) {
+                showAlert("Veuillez vous connecter pour vous inscrire à un événement.");
+                return;
+            }
             if (!currentUserId) {
                 showAlert("Veuillez vous connecter pour vous inscrire à un événement.");
                 return;
@@ -606,12 +666,12 @@
                 detailsModal.style.display = 'none';
                 showAlert("Vous êtes inscrit à cet événement !");
             } catch (error) {
-                console.error("Erreur lors de l'inscription : ", error);
+                console.error("Error signing up: ", error);
                 showAlert("Erreur lors de l'inscription. Veuillez réessayer.");
             }
         });
         
-        // Fermer les boîtes de dialogue
+        // Close modals
         document.getElementById('cancel-event-btn').addEventListener('click', () => {
             eventModal.style.display = 'none';
         });
@@ -619,7 +679,7 @@
             detailsModal.style.display = 'none';
         });
 
-        // Fonction pour afficher une boîte d'alerte personnalisée
+        // Function to show a custom alert box
         function showAlert(message) {
             const alertBox = document.getElementById('custom-alert');
             const alertMessage = document.getElementById('alert-message');
@@ -630,7 +690,7 @@
             }, 3000);
         }
 
-        // Fonction pour afficher les détails de l'événement
+        // Function to show event details
         function showEventDetails(eventId, eventData) {
             document.getElementById('details-title').textContent = eventData.title;
             document.getElementById('details-banner').src = eventData.bannerUrl;
@@ -662,15 +722,26 @@
 
             detailsModal.dataset.eventId = eventId;
             detailsModal.style.display = 'flex';
+
+            const signupBtn = document.getElementById('signup-event-btn');
+            if (isGuestUser) {
+                signupBtn.textContent = 'Se connecter pour s\'inscrire';
+                signupBtn.classList.remove('btn-primary');
+                signupBtn.classList.add('btn-secondary');
+            } else {
+                signupBtn.textContent = 'S\'inscrire';
+                signupBtn.classList.remove('btn-secondary');
+                signupBtn.classList.add('btn-primary');
+            }
         }
 
-        // Gérer la visibilité du panneau de la liste d'événements
+        // Handle event list panel visibility
         showEventsBtn.addEventListener('click', () => {
             isPanelVisible = !isPanelVisible;
             eventListPanel.style.display = isPanelVisible ? 'block' : 'none';
         });
 
-        // Gestion de l'authentification
+        // Authentication event handlers
         authButton.addEventListener('click', () => {
             authModal.style.display = 'flex';
         });
@@ -707,10 +778,40 @@
             }
         });
         
-        // Charger Google Maps API de manière dynamique
+        // Handle Google sign-in
+        document.getElementById('google-auth-btn').addEventListener('click', async () => {
+            const provider = new GoogleAuthProvider();
+            try {
+                await signInWithPopup(auth, provider);
+                authModal.style.display = 'none';
+                showAlert("Connexion avec Google réussie !");
+            } catch (error) {
+                const authError = document.getElementById('auth-error');
+                if (error.code === 'auth/popup-closed-by-user') {
+                    authError.textContent = 'La fenêtre de connexion a été fermée.';
+                } else if (error.code === 'auth/account-exists-with-different-credential') {
+                    authError.textContent = 'Un compte existe déjà avec cette adresse e-mail. Veuillez utiliser la méthode de connexion appropriée.';
+                } else {
+                    authError.textContent = `Erreur de connexion Google: ${error.message}`;
+                }
+            }
+        });
+
+        // Handle guest sign-in (anonymous)
+        document.getElementById('guest-auth-btn').addEventListener('click', async () => {
+            try {
+                await signInAnonymously(auth);
+                authModal.style.display = 'none';
+                showAlert("Connecté en tant qu'invité.");
+            } catch (error) {
+                console.error("Anonymous sign-in error:", error);
+                showAlert(`Erreur de connexion : ${error.message}`);
+            }
+        });
+
+        // Load Google Maps API dynamically
         function loadMapsScript() {
-            // NOTE: This API key is an example. For the map to work outside this environment,
-            // you must replace it with a valid Google Maps API key from your own account.
+            // REMPLACEZ "VOTRE_CLÉ_API_ICI" par votre propre clé API Google Maps.
             const googleMapsApiKey = "AIzaSyCOXVVA07BbVpPMiDPDoloJkyYx7Vq7cek"; 
             const script = document.createElement('script');
             script.src = `https://maps.googleapis.com/maps/api/js?key=${googleMapsApiKey}&callback=initMap&libraries=places,geocoding`;
@@ -720,8 +821,14 @@
         
         // Listener for real-time events from Firestore
         function listenToEvents() {
+            // Check if a listener is already attached to prevent duplicates
+            if (unsubscribe) {
+                console.log("Firestore listener already active. Skipping new listener.");
+                return;
+            }
+
             const collectionPath = `/artifacts/${appId}/public/data/events`;
-            onSnapshot(collection(db, collectionPath), (snapshot) => {
+            unsubscribe = onSnapshot(collection(db, collectionPath), (snapshot) => {
                 // Clear existing markers
                 for (let i = 0; i < markers.length; i++) {
                     markers[i].setMap(null);
@@ -775,56 +882,77 @@
                     markers.push(marker);
                 });
                 
-                // Update the event list in the panel
                 updateEventList();
+            }, (error) => {
+                console.error("Error from snapshot listener: ", error);
+                showAlert(`Erreur de synchronisation des événements : ${error.message}`);
+                // Unsubscribe on error to prevent continuous retries
+                if (unsubscribe) {
+                    unsubscribe();
+                    unsubscribe = null;
+                }
             });
         }
         
-        // Fonction pour initialiser l'authentification
-        function initializeAuth() {
+        // Function to handle authentication and app initialization
+        async function setupApp() {
+            try {
+                // Tente de se connecter immédiatement en tant qu'invité ou avec le jeton initial.
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (e) {
+                console.error("Error during initial sign-in:", e);
+                // Le listener onAuthStateChanged gérera l'affichage de l'erreur
+            }
+            
+            // Configure the listener for authentication state changes.
             onAuthStateChanged(auth, (user) => {
                 if (user) {
+                    console.log("User logged in. UID:", user.uid);
                     currentUserId = user.uid;
-                    userIdDisplay.textContent = `ID Utilisateur: ${user.uid}`;
+                    isGuestUser = user.isAnonymous;
+                    userIdDisplay.textContent = isGuestUser ? "ID Utilisateur: Mode Invité" : `ID Utilisateur: ${user.uid}`;
                     userIdDisplay.style.display = 'block';
                     authModal.style.display = 'none';
                     appControls.style.display = 'flex';
                     mapElement.style.display = 'block';
                     showEventsBtn.style.display = 'inline-block';
+                    logoutButton.style.display = 'block';
+                    authButton.style.display = 'none';
                     
-                    if (!eventsLoaded) {
-                        listenToEvents();
-                        eventsLoaded = true;
-                    }
+                    // Attach the Firestore listener only after successful auth
+                    listenToEvents();
 
                 } else {
+                    console.log("No user is logged in.");
                     currentUserId = null;
+                    isGuestUser = false;
                     userIdDisplay.textContent = 'ID Utilisateur: Non connecté';
                     userIdDisplay.style.display = 'none';
                     authModal.style.display = 'flex';
-                    appControls.style.display = 'none';
+                    appControls.style.display = 'flex';
                     mapElement.style.display = 'none';
                     showEventsBtn.style.display = 'none';
+                    logoutButton.style.display = 'none';
+                    authButton.style.display = 'block';
+                    
+                    // Unsubscribe from Firestore when the user logs out
+                    if (unsubscribe) {
+                        unsubscribe();
+                        unsubscribe = null;
+                    }
                 }
             });
-
-            (async () => {
-                try {
-                    if (initialAuthToken) {
-                        await signInWithCustomToken(auth, initialAuthToken);
-                    } else {
-                        await signInAnonymously(auth);
-                    }
-                } catch (error) {
-                    console.error("Erreur lors de la connexion initiale :", error);
-                    showAlert("Erreur de connexion. Veuillez réessayer.");
-                }
-            })();
         }
         
-        window.onload = function () {
+        window.onload = function() {
+            // Load the map script once on page load.
             loadMapsScript();
-            initializeAuth();
+            // Start the auth process after the map is ready.
+            setupApp();
         };
     </script>
 </body>
