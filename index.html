@@ -185,7 +185,7 @@
 <body class="bg-gray-100">
 
     <div id="loadingOverlay" class="loading-overlay">
-        <span>Chargement des systèmes de communication...</span>
+        <span>Initialisation du système de cartographie...</span>
     </div>
 
     <div id="map"></div>
@@ -307,6 +307,10 @@
         
         // Flag pour le mode de placement du marqueur
         let isPlacingMarker = false;
+        
+        // Génère un ID utilisateur aléatoire pour le mode sans Firebase
+        const localUserId = `LOCAL-${(Math.random().toString(36).substring(2, 10)).toUpperCase()}`;
+        const localEvents = new Map(); // Stockage local des événements
 
         // ===================================================================
         // UTILITY FUNCTIONS (Fonctions utilitaires)
@@ -392,6 +396,11 @@
             loadingOverlay.classList.add('hidden');
             loadingOverlay.style.display = 'none';
             isMapReady = true;
+
+            // En mode déconnecté, tente d'afficher les événements locaux
+            if (!isFirebaseAvailable) {
+                updateLocalMarkers();
+            }
         }
 
         /**
@@ -404,11 +413,10 @@
             const lat = eventData.lat;
             const lng = eventData.lng;
             
-            // Le créateur ID peut être null si la donnée est ancienne ou corrompue
             const creatorId = eventData.creatorId || 'Inconnu';
             const displayCreatorId = creatorId.length > 8 ? creatorId.substring(0, 8) + '...' : creatorId;
 
-            // Déterminer si l'utilisateur peut supprimer ce marqueur
+            // En mode Firebase, on vérifie l'UID. En mode local, on vérifie l'ID aléatoire
             const canDelete = currentUserId && creatorId === currentUserId && !isGuestUser;
             
             const popupContent = `
@@ -435,8 +443,13 @@
                 marker.on('popupopen', (e) => {
                     const btn = e.popup.getElement().querySelector('.delete-btn');
                     if (btn) {
-                        // Le bouton est affiché uniquement si canDelete est vrai
-                        btn.addEventListener('click', () => handleDeleteEvent(btn.dataset.id));
+                        btn.addEventListener('click', () => {
+                            if (isFirebaseAvailable) {
+                                handleDeleteEvent(btn.dataset.id);
+                            } else {
+                                handleLocalDeleteEvent(btn.dataset.id);
+                            }
+                        });
                     }
                 });
             }
@@ -455,8 +468,10 @@
 
 
         // ===================================================================
-        // FIRESTORE LOGIC (Logique Firestore)
+        // DATA LOGIC (Logique des données: Firebase ou Local)
         // ===================================================================
+
+        // --- Logique FIREBASE (Si disponible) ---
 
         /**
          * Récupère la référence de la collection publique pour les événements.
@@ -466,7 +481,7 @@
         }
 
         /**
-         * Écoute les changements en temps réel.
+         * Écoute les changements en temps réel via Firestore.
          */
         function listenToEvents() {
             if (!isFirebaseAvailable) return;
@@ -480,7 +495,7 @@
             unsubscribe = onSnapshot(eventsCollectionRef, (snapshot) => {
                 snapshot.docChanges().forEach((change) => {
                     const eventData = { id: change.doc.id, ...change.doc.data() };
-
+                    
                     if (change.type === "added" || change.type === "modified") {
                         if (eventData.lat && eventData.lng) {
                             addOrUpdateMarker(eventData);
@@ -492,7 +507,6 @@
                     }
                 });
 
-                // Afficher le bouton Centrer Carte si des événements existent
                 showEventsBtn.classList.toggle('hidden', eventMarkers.size === 0);
                 
             }, (error) => {
@@ -502,15 +516,85 @@
         }
 
         /**
-         * Gère la sauvegarde d'un nouvel événement.
+         * Gère la sauvegarde d'un nouvel événement (Firebase).
          */
-        async function handleSaveEvent(e) {
-            e.preventDefault();
-
-            if (!isFirebaseAvailable) {
-                alertMessage("Configuration Manquante", "Les opérations de base de données ne sont pas disponibles (config Firebase manquante).");
+        async function handleSaveEvent(newEvent) {
+            try {
+                const docRef = await addDoc(getEventsCollectionRef(), newEvent);
+                alertMessage("Succès (Firebase)", "Événement déployé avec succès. ID: " + docRef.id);
+            } catch (e) {
+                console.error("Erreur lors de l'ajout de l'événement:", e);
+                alertMessage("Erreur Firestore", "Erreur lors de l'ajout de l'événement. Vérifiez vos règles de sécurité.");
+            }
+        }
+        
+        /**
+         * Gère la suppression d'un événement (Firebase).
+         */
+        async function handleDeleteEvent(eventId) {
+            if (!currentUserId || isGuestUser) {
+                alertMessage("Accès Refusé", "Vous devez être connecté (non invité) et être le créateur pour supprimer un événement.");
                 return;
             }
+            
+            try {
+                const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'airsoft_events', eventId);
+                await deleteDoc(docRef);
+                alertMessage("Suppression (Firebase)", "Événement supprimé.");
+            } catch (e) {
+                console.error("Erreur lors de la suppression:", e);
+                alertMessage("Erreur Firestore", "Échec de la suppression. Vérifiez vos permissions.");
+            }
+        }
+
+        // --- Logique LOCALE (Si Firebase est indisponible) ---
+        
+        /**
+         * Met à jour les marqueurs à partir du stockage local.
+         */
+        function updateLocalMarkers() {
+            // Supprimer tous les marqueurs existants
+            eventMarkers.forEach(marker => map.removeLayer(marker));
+            eventMarkers.clear();
+
+            // Ajouter les marqueurs locaux
+            localEvents.forEach(eventData => {
+                addOrUpdateMarker(eventData);
+            });
+            
+            showEventsBtn.classList.toggle('hidden', localEvents.size === 0);
+        }
+
+        /**
+         * Gère la sauvegarde d'un nouvel événement (Local).
+         */
+        function handleLocalSaveEvent(newEvent) {
+            const newId = crypto.randomUUID();
+            const eventWithId = { ...newEvent, id: newId };
+            localEvents.set(newId, eventWithId);
+            updateLocalMarkers();
+            alertMessage("Succès (Local)", "Événement enregistré localement.");
+        }
+        
+        /**
+         * Gère la suppression d'un événement (Local).
+         */
+        function handleLocalDeleteEvent(eventId) {
+            const eventData = localEvents.get(eventId);
+            if (eventData && eventData.creatorId === currentUserId) {
+                localEvents.delete(eventId);
+                updateLocalMarkers();
+                alertMessage("Suppression (Local)", "Événement local supprimé.");
+            } else {
+                alertMessage("Accès Refusé", "Vous n'êtes pas le créateur de cet événement local.");
+            }
+        }
+
+
+        // --- Gestionnaire de soumission de formulaire (Universel) ---
+        
+        async function handleFormSubmission(e) {
+            e.preventDefault();
             
             const name = document.getElementById('eventName').value.trim();
             const description = document.getElementById('eventDescription').value.trim();
@@ -523,7 +607,7 @@
             }
 
             if (isGuestUser || !currentUserId) {
-                 alertMessage("Accès Refusé", "Seuls les utilisateurs connectés peuvent créer des événements.");
+                 alertMessage("Accès Refusé", "Seuls les Agents Actifs peuvent créer des événements.");
                  return;
             }
 
@@ -535,41 +619,15 @@
                 creatorId: currentUserId,
                 createdAt: new Date().toISOString()
             };
-
-            try {
-                await addDoc(getEventsCollectionRef(), newEvent);
-                alertMessage("Succès", "Événement déployé avec succès sur la carte !");
-                closeModal('createEventModal');
-                createEventForm.reset();
-
-            } catch (e) {
-                console.error("Erreur lors de l'ajout de l'événement:", e);
-                alertMessage("Erreur Firestore", "Erreur lors de l'ajout de l'événement. Voir la console.");
-            }
-        }
-        
-        /**
-         * Gère la suppression d'un événement.
-         */
-        async function handleDeleteEvent(eventId) {
-            if (!isFirebaseAvailable) {
-                alertMessage("Configuration Manquante", "Les opérations de base de données ne sont pas disponibles.");
-                return;
-            }
-
-            if (!currentUserId || isGuestUser) {
-                alertMessage("Accès Refusé", "Vous devez être connecté (non invité) et être le créateur pour supprimer un événement.");
-                return;
-            }
             
-            try {
-                const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'airsoft_events', eventId);
-                await deleteDoc(docRef);
-                alertMessage("Suppression", "Événement supprimé.");
-            } catch (e) {
-                console.error("Erreur lors de la suppression:", e);
-                alertMessage("Erreur Firestore", "Échec de la suppression. Vérifiez vos permissions.");
+            if (isFirebaseAvailable) {
+                await handleSaveEvent(newEvent);
+            } else {
+                handleLocalSaveEvent(newEvent);
             }
+
+            closeModal('createEventModal');
+            createEventForm.reset();
         }
 
         // ===================================================================
@@ -580,20 +638,22 @@
          * Gère les tentatives d'authentification initiales (jeton, puis anonyme).
          */
         async function attemptInitialAuth(retries = 0) {
-            if (!isFirebaseAvailable) return;
+            if (!isFirebaseAvailable) {
+                 // Si Firebase est indisponible, simuler une connexion anonyme locale
+                updateUIForUser({ uid: localUserId, isAnonymous: true });
+                return;
+            }
 
             if (retries >= MAX_RETRIES) {
                 console.error("Échec de l'authentification initiale après plusieurs tentatives.");
-                alertMessage("Authentification", "Impossible de se connecter au service Firebase après plusieurs tentatives.");
+                alertMessage("Authentification", "Impossible de se connecter au service Firebase après plusieurs tentatives. Vérifiez la configuration.");
                 return;
             }
 
             try {
-                // Tenter la connexion par jeton personnalisé s'il existe
                 if (initialAuthToken) {
                     await signInWithCustomToken(auth, initialAuthToken);
                 } else {
-                    // Sinon, tenter la connexion anonyme par défaut
                     await signInAnonymously(auth);
                 }
             } catch (error) {
@@ -618,8 +678,10 @@
                     userStatusText.textContent = 'Statut: Invité (Lecture)';
                     userStatusText.classList.remove('text-green-400');
                     userStatusText.classList.add('text-amber-400');
-                    createEventBtn.classList.add('hidden');
-                    authButton.classList.remove('hidden'); // Permet à l'invité de se connecter en standard
+                    authButton.classList.remove('hidden'); 
+                    
+                    // Si mode local, on est toujours invité mais on peut "créer" localement.
+                    createEventBtn.classList.remove('hidden'); 
                 } else {
                     userStatusText.textContent = 'Statut: Agent Actif';
                     userStatusText.classList.remove('text-amber-400');
@@ -634,6 +696,8 @@
                 
                 if (isFirebaseAvailable) {
                     listenToEvents();
+                } else {
+                    updateLocalMarkers();
                 }
 
             } else {
@@ -644,16 +708,17 @@
                 createEventBtn.classList.add('hidden');
                 authButton.classList.remove('hidden');
                 
-                // Si la config est disponible, on affiche la modale d'authentification
                 if (isFirebaseAvailable) {
                     authModal.style.display = 'flex';
+                    if (unsubscribe) {
+                        unsubscribe();
+                        unsubscribe = null;
+                    }
+                } else {
+                    // En mode local, si l'utilisateur se déconnecte, on le remet en invité local
+                    attemptInitialAuth(0);
                 }
 
-                if (unsubscribe) {
-                    unsubscribe();
-                    unsubscribe = null;
-                }
-                
                 // Nettoyer les marqueurs
                 eventMarkers.forEach(marker => map.removeLayer(marker));
                 eventMarkers.clear();
@@ -669,75 +734,75 @@
             
             // 2. Vérification de la configuration Firebase
             if (!isFirebaseAvailable) {
-                console.error("Configuration Firebase manquante. Les fonctionnalités de BDD sont désactivées.");
-                loadingOverlay.style.display = 'none';
-                authModal.style.display = 'flex';
+                console.warn("Configuration Firebase manquante. L'application fonctionne en mode hors ligne (non collaboratif).");
                 
-                authModalTitle.textContent = "Erreur de Configuration BDD";
-                authModalMessage.textContent = "La configuration Firebase est manquante. L'application fonctionne en mode carte seule (sans sauvegarde ni collaboration).";
-                guestLoginBtn.style.display = 'none';
-                authButton.style.display = 'none';
-                return;
-            }
-
-            try {
-                // 3. Initialisation de Firebase
-                app = initializeApp(firebaseConfig);
-                auth = getAuth(app);
-                db = getFirestore(app);
+                authModalTitle.textContent = "Mode Hors Ligne";
+                authModalMessage.innerHTML = "La configuration de la base de données est manquante. Vous opérez en **mode carte seule**. Les événements créés ne seront pas persistants (non sauvegardés).";
+                guestLoginBtn.textContent = "Commencer la Simulation";
+                authButton.onclick = () => attemptInitialAuth(0);
                 
-                if (typeof setLogLevel !== 'undefined') setLogLevel('Debug');
+                // Forcer une "connexion" locale pour déverrouiller l'interface
+                attemptInitialAuth(0); 
+            } else {
+                try {
+                    // 3. Initialisation de Firebase
+                    app = initializeApp(firebaseConfig);
+                    auth = getAuth(app);
+                    db = getFirestore(app);
+                    
+                    if (typeof setLogLevel !== 'undefined') setLogLevel('Debug');
 
-                // 4. Gestion de l'état d'authentification
-                onAuthStateChanged(auth, async (user) => {
-                    if (user) {
+                    // 4. Gestion de l'état d'authentification
+                    onAuthStateChanged(auth, (user) => {
                         updateUIForUser(user);
-                    } else {
-                        updateUIForUser(null);
-                    }
-                });
+                    });
 
-                // 5. Gestionnaire des clics
-                authButton.onclick = () => authModal.style.display = 'flex';
-                logoutButton.onclick = () => signOut(auth);
-                
-                // L'authentification initiale est gérée dans onAuthStateChanged.
-                guestLoginBtn.onclick = () => {
-                    closeModal('authModal');
-                    attemptInitialAuth(0);
-                };
+                    // 5. Gestionnaire des clics pour Firebase
+                    authButton.onclick = () => authModal.style.display = 'flex';
+                    guestLoginBtn.onclick = () => {
+                        closeModal('authModal');
+                        attemptInitialAuth(0); // Connexion anonyme via Firebase
+                    };
 
-                createEventBtn.onclick = () => {
-                    if (isGuestUser) {
-                        alertMessage("Accès Refusé", "Les invités ne peuvent pas créer d'événements. Veuillez vous connecter.");
-                        return;
-                    }
-                    createEventModal.style.display = 'flex';
-                    // Activer le mode de placement du marqueur
-                    isPlacingMarker = true;
-                    map.getContainer().style.cursor = 'crosshair';
-                    createEventBtn.classList.remove('btn-primary');
-                    createEventBtn.classList.add('bg-yellow-600', 'hover:bg-yellow-700');
-                    alertMessage("Mode Placement", "Cliquez sur la carte à l'endroit où l'événement doit être localisé.");
-                };
-                
-                showEventsBtn.onclick = () => {
-                    if (map && eventMarkers.size > 0) {
-                        const markersArray = Array.from(eventMarkers.values());
-                        const group = new L.featureGroup(markersArray);
-                        map.fitBounds(group.getBounds().pad(0.1));
-                    } else {
-                         alertMessage("Aucun Événement", "Aucun événement n'est actuellement déployé sur la carte.");
-                    }
-                };
-                
-                createEventForm.onsubmit = handleSaveEvent;
-                setupModalListeners();
-
-            } catch (error) {
-                console.error("Erreur de configuration critique:", error);
-                loadingOverlay.textContent = `Erreur critique lors de l'initialisation: ${error.message}`;
+                } catch (error) {
+                    console.error("Erreur critique lors de l'initialisation de Firebase:", error);
+                    loadingOverlay.textContent = `Erreur critique BDD: ${error.message}`;
+                    // Désactiver BDD et passer en mode local en cas d'erreur
+                    isFirebaseAvailable = false;
+                    setupApp();
+                    return;
+                }
             }
+
+            // 6. Gestionnaires d'événements universels
+            logoutButton.onclick = () => isFirebaseAvailable ? signOut(auth) : updateUIForUser(null);
+            
+            createEventBtn.onclick = () => {
+                if (isGuestUser && isFirebaseAvailable) {
+                    alertMessage("Accès Refusé", "Les invités ne peuvent pas créer d'événements persistants. Veuillez vous connecter.");
+                    return;
+                }
+                
+                createEventModal.style.display = 'flex';
+                isPlacingMarker = true;
+                map.getContainer().style.cursor = 'crosshair';
+                createEventBtn.classList.remove('btn-primary');
+                createEventBtn.classList.add('bg-yellow-600', 'hover:bg-yellow-700');
+                alertMessage("Mode Placement", "Cliquez sur la carte à l'endroit où l'événement doit être localisé.");
+            };
+            
+            showEventsBtn.onclick = () => {
+                if (map && eventMarkers.size > 0) {
+                    const markersArray = Array.from(eventMarkers.values());
+                    const group = new L.featureGroup(markersArray);
+                    map.fitBounds(group.getBounds().pad(0.1));
+                } else {
+                        alertMessage("Aucun Événement", "Aucun événement n'est actuellement déployé sur la carte.");
+                }
+            };
+            
+            createEventForm.onsubmit = handleFormSubmission;
+            setupModalListeners();
         }
 
         window.onload = setupApp;
