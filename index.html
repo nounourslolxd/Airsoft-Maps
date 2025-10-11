@@ -889,7 +889,7 @@
 
                 const uiConfig = {
                     signInFlow: 'popup',
-                    signInSuccessUrl: '#', // Empêche le rechargement de la page
+                    signInSuccessUrl: window.location.href, // Utiliser l'URL actuelle du site déployé
                     signInOptions: [
                         firebase.auth.EmailAuthProvider.PROVIDER_ID,
                         firebase.auth.GoogleAuthProvider.PROVIDER_ID,
