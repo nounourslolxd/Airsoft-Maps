@@ -42,6 +42,15 @@
             display: flex;
             align-items: center;
             gap: 12px; 
+            /* Responsive adjustments */
+            max-width: 90%;
+        }
+        @media (max-width: 640px) {
+            .floating-hud {
+                top: 10px;
+                padding: 8px 15px;
+                gap: 8px;
+            }
         }
 
         /* Style des boutons pour l'esthétique du jeu/militaire */
@@ -81,11 +90,6 @@
         .btn-secondary:hover {
             background-color: #dc2626;
             transform: translateY(-1px);
-        }
-
-        /* Style du marqueur Leaflet */
-        .leaflet-marker-icon {
-            filter: drop-shadow(0 2px 3px rgba(0,0,0,0.5));
         }
 
         /* Modale */
@@ -168,6 +172,7 @@
             height: 100%;
             background-color: #1f2937;
             display: flex;
+            flex-direction: column;
             justify-content: center;
             align-items: center;
             z-index: 2000;
@@ -180,7 +185,7 @@
 <body class="bg-gray-100">
 
     <div id="loadingOverlay" class="loading-overlay">
-        Chargement des systèmes de communication...
+        <span>Chargement des systèmes de communication...</span>
     </div>
 
     <div id="map"></div>
@@ -236,8 +241,10 @@
     <!-- Modale d'Authentification (pour connexion par jeton ou anonyme) -->
     <div id="authModal" class="modal">
         <div class="modal-content text-center">
-            <h2 class="text-2xl font-bold mb-4 text-amber-500">Accès au Réseau</h2>
-            <p class="mb-6 text-gray-400">Pour assurer la sécurité des données, l'application doit s'authentifier. Continuer en tant qu'utilisateur invité permet la lecture seule.</p>
+            <h2 class="text-2xl font-bold mb-4 text-amber-500" id="authModalTitle">Accès au Réseau</h2>
+            <p class="mb-6 text-gray-400" id="authModalMessage">
+                Pour assurer la sécurité des données, l'application doit s'authentifier. Continuer en tant qu'utilisateur invité permet la lecture seule.
+            </p>
             <button id="guestLoginBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-lg shadow-md transition duration-300 w-full">
                 Continuer en tant qu'Invité
             </button>
@@ -252,15 +259,27 @@
 
         // Variables globales fournies par l'environnement Canvas
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-airsoft-app-id';
-        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const rawFirebaseConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : '{}';
+        
+        let firebaseConfig = {};
+        try {
+            // Tentative de parsing (la configuration est une chaîne JSON)
+            firebaseConfig = JSON.parse(rawFirebaseConfig);
+        } catch (e) {
+            console.error("Erreur de parsing de la configuration Firebase:", e);
+        }
+        
+        // Initialisation du jeton d'authentification (doit être un string ou null)
         const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
         
+        // Variables globales pour Firebase/Map
         let app, db, auth;
         let map;
         let currentUserId = null;
         let isGuestUser = false;
         let unsubscribe = null; 
         let isMapReady = false;
+        let isFirebaseAvailable = Object.keys(firebaseConfig).length > 0;
         
         const eventMarkers = new Map();
         const MAX_RETRIES = 5;
@@ -283,6 +302,8 @@
         const messageModal = document.getElementById('messageModal');
         const messageTitle = document.getElementById('messageTitle');
         const messageText = document.getElementById('messageText');
+        const authModalTitle = document.getElementById('authModalTitle');
+        const authModalMessage = document.getElementById('authModalMessage');
         
         // Flag pour le mode de placement du marqueur
         let isPlacingMarker = false;
@@ -377,16 +398,25 @@
          * Met à jour la carte avec un marqueur.
          */
         function addOrUpdateMarker(eventData) {
+            if (!isMapReady) return;
+
             const eventId = eventData.id;
             const lat = eventData.lat;
             const lng = eventData.lng;
+            
+            // Le créateur ID peut être null si la donnée est ancienne ou corrompue
+            const creatorId = eventData.creatorId || 'Inconnu';
+            const displayCreatorId = creatorId.length > 8 ? creatorId.substring(0, 8) + '...' : creatorId;
+
+            // Déterminer si l'utilisateur peut supprimer ce marqueur
+            const canDelete = currentUserId && creatorId === currentUserId && !isGuestUser;
             
             const popupContent = `
                 <div class="p-2 text-gray-800">
                     <div class="font-bold text-lg">${eventData.name}</div>
                     <div class="text-sm mb-2">${eventData.description}</div>
-                    <div class="text-xs text-gray-500">Créateur: ${eventData.creatorId.substring(0, 8)}...</div>
-                    ${eventData.creatorId === currentUserId ? 
+                    <div class="text-xs text-gray-500">Créateur: ${displayCreatorId}</div>
+                    ${canDelete ? 
                         '<button class="delete-btn mt-2 text-red-500 hover:text-red-700 font-semibold text-xs" data-id="' + eventId + '">Supprimer</button>' : ''
                     }
                 </div>
@@ -405,6 +435,7 @@
                 marker.on('popupopen', (e) => {
                     const btn = e.popup.getElement().querySelector('.delete-btn');
                     if (btn) {
+                        // Le bouton est affiché uniquement si canDelete est vrai
                         btn.addEventListener('click', () => handleDeleteEvent(btn.dataset.id));
                     }
                 });
@@ -438,6 +469,8 @@
          * Écoute les changements en temps réel.
          */
         function listenToEvents() {
+            if (!isFirebaseAvailable) return;
+
             if (unsubscribe) {
                 unsubscribe();
             }
@@ -449,7 +482,7 @@
                     const eventData = { id: change.doc.id, ...change.doc.data() };
 
                     if (change.type === "added" || change.type === "modified") {
-                        if (isMapReady && eventData.lat && eventData.lng) {
+                        if (eventData.lat && eventData.lng) {
                             addOrUpdateMarker(eventData);
                         }
                     } 
@@ -473,6 +506,11 @@
          */
         async function handleSaveEvent(e) {
             e.preventDefault();
+
+            if (!isFirebaseAvailable) {
+                alertMessage("Configuration Manquante", "Les opérations de base de données ne sont pas disponibles (config Firebase manquante).");
+                return;
+            }
             
             const name = document.getElementById('eventName').value.trim();
             const description = document.getElementById('eventDescription').value.trim();
@@ -506,7 +544,7 @@
 
             } catch (e) {
                 console.error("Erreur lors de l'ajout de l'événement:", e);
-                alertMessage("Erreur Firestore", "Erreur lors de l'ajout de l'événement. Vérifiez vos règles de sécurité.");
+                alertMessage("Erreur Firestore", "Erreur lors de l'ajout de l'événement. Voir la console.");
             }
         }
         
@@ -514,6 +552,11 @@
          * Gère la suppression d'un événement.
          */
         async function handleDeleteEvent(eventId) {
+            if (!isFirebaseAvailable) {
+                alertMessage("Configuration Manquante", "Les opérations de base de données ne sont pas disponibles.");
+                return;
+            }
+
             if (!currentUserId || isGuestUser) {
                 alertMessage("Accès Refusé", "Vous devez être connecté (non invité) et être le créateur pour supprimer un événement.");
                 return;
@@ -537,9 +580,11 @@
          * Gère les tentatives d'authentification initiales (jeton, puis anonyme).
          */
         async function attemptInitialAuth(retries = 0) {
+            if (!isFirebaseAvailable) return;
+
             if (retries >= MAX_RETRIES) {
                 console.error("Échec de l'authentification initiale après plusieurs tentatives.");
-                alertMessage("Authentification", "Impossible de se connecter au service. Veuillez réessayer.");
+                alertMessage("Authentification", "Impossible de se connecter au service Firebase après plusieurs tentatives.");
                 return;
             }
 
@@ -587,8 +632,9 @@
                 userIdDisplayPill.classList.remove('hidden');
                 logoutButton.classList.remove('hidden');
                 
-                // Démarre l'écoute des événements (même pour les invités)
-                listenToEvents();
+                if (isFirebaseAvailable) {
+                    listenToEvents();
+                }
 
             } else {
                 currentUserId = null;
@@ -598,8 +644,8 @@
                 createEventBtn.classList.add('hidden');
                 authButton.classList.remove('hidden');
                 
-                // Afficher la modale d'authentification au premier chargement (pour forcer le choix)
-                if (!loadingOverlay.style.display || loadingOverlay.style.display === 'none') {
+                // Si la config est disponible, on affiche la modale d'authentification
+                if (isFirebaseAvailable) {
                     authModal.style.display = 'flex';
                 }
 
@@ -618,33 +664,47 @@
          * Configure Firebase et les écouteurs.
          */
         async function setupApp() {
-            try {
-                // 1. Initialisation de Firebase
-                if (Object.keys(firebaseConfig).length === 0) throw new Error("Firebase Config est vide.");
+            // 1. Initialisation de la carte (indépendante de Firebase)
+            initMap();
+            
+            // 2. Vérification de la configuration Firebase
+            if (!isFirebaseAvailable) {
+                console.error("Configuration Firebase manquante. Les fonctionnalités de BDD sont désactivées.");
+                loadingOverlay.style.display = 'none';
+                authModal.style.display = 'flex';
                 
+                authModalTitle.textContent = "Erreur de Configuration BDD";
+                authModalMessage.textContent = "La configuration Firebase est manquante. L'application fonctionne en mode carte seule (sans sauvegarde ni collaboration).";
+                guestLoginBtn.style.display = 'none';
+                authButton.style.display = 'none';
+                return;
+            }
+
+            try {
+                // 3. Initialisation de Firebase
                 app = initializeApp(firebaseConfig);
-                db = getFirestore(app);
                 auth = getAuth(app);
+                db = getFirestore(app);
                 
                 if (typeof setLogLevel !== 'undefined') setLogLevel('Debug');
 
-                // 2. Gestion de l'état d'authentification
+                // 4. Gestion de l'état d'authentification
                 onAuthStateChanged(auth, async (user) => {
                     if (user) {
                         updateUIForUser(user);
                     } else {
-                        // Si on n'est pas déjà dans un processus d'authentification initial, on affiche la modale.
-                        // La modale déclenchera l'authentification anonyme via guestLoginBtn
                         updateUIForUser(null);
                     }
                 });
 
-                // 3. Gestionnaire des clics
+                // 5. Gestionnaire des clics
                 authButton.onclick = () => authModal.style.display = 'flex';
                 logoutButton.onclick = () => signOut(auth);
+                
+                // L'authentification initiale est gérée dans onAuthStateChanged.
                 guestLoginBtn.onclick = () => {
                     closeModal('authModal');
-                    attemptInitialAuth(0); // Tente la connexion anonyme
+                    attemptInitialAuth(0);
                 };
 
                 createEventBtn.onclick = () => {
@@ -674,19 +734,16 @@
                 createEventForm.onsubmit = handleSaveEvent;
                 setupModalListeners();
 
-                // 4. Lancement de la carte (doit être fait après le chargement du DOM)
-                initMap();
-
             } catch (error) {
                 console.error("Erreur de configuration critique:", error);
-                loadingOverlay.textContent = `Erreur critique: ${error.message}`;
+                loadingOverlay.textContent = `Erreur critique lors de l'initialisation: ${error.message}`;
             }
         }
 
         window.onload = setupApp;
     </script>
     <script type="module">
-        // Mise à jour vers la version 11.6.1 du SDK
+        // Importations Firebase
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, onSnapshot, collection, addDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
