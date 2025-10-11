@@ -3,875 +3,642 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Carte des événements Airsoft</title>
-    
+    <title>Airsoft MAP - Localisation</title>
     <!-- Chargement de Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'airsoft-blue': '#1e3a8a',
+                        'airsoft-orange': '#ea580c',
+                        'airsoft-dark': '#0f172a',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
     
-    <!-- Leaflet et OpenStreetMap -->
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-
     <style>
-        /* Configuration du font et de l'affichage de la carte */
-        body, html {
+        /* S'assurer que la carte prend toute la hauteur restante (Header + Filter Bar) */
+        #map {
+            /* Anciennement 152px, réduit à 120px après suppression de la barre d'ID */
+            height: calc(100vh - 120px); 
+            width: 100%;
+            background-color: #f0f0f0; 
+            z-index: 0; 
+        }
+        
+        html, body {
             height: 100%;
             margin: 0;
             padding: 0;
-            font-family: 'Inter', sans-serif;
-            overflow: hidden;
-        }
-        #map {
-            height: 100%;
-            width: 100%;
-            z-index: 1;
-        }
-        
-        /* Style du HUD flottant */
-        .floating-hud {
-            position: fixed;
-            top: 20px; 
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 50;
-            background-color: rgba(255, 255, 255, 0.9);
-            backdrop-filter: blur(8px); 
-            padding: 10px 20px;
-            border-radius: 9999px; /* Pill shape */
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-            display: flex;
-            align-items: center;
-            gap: 12px; 
-            /* Responsive adjustments */
-            max-width: 90%;
-        }
-        @media (max-width: 640px) {
-            .floating-hud {
-                top: 10px;
-                padding: 8px 15px;
-                gap: 8px;
-            }
+            overflow-x: hidden;
         }
 
-        /* Style des boutons pour l'esthétique du jeu/militaire */
-        .btn-base {
-            padding: 8px 16px;
-            border-radius: 9999px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.2s ease-in-out;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
-            white-space: nowrap;
-            border: 2px solid transparent;
-        }
-        .btn-auth {
-            background-color: #f59e0b; /* amber-500 */
-            color: white;
-            border-color: #d97706;
-        }
-        .btn-auth:hover {
-            background-color: #d97706;
-            transform: translateY(-1px);
-        }
-        .btn-primary {
-            background-color: #10b981; /* emerald-500 (Create) */
-            color: white;
-            border-color: #059669;
-        }
-        .btn-primary:hover {
-            background-color: #059669;
-            transform: translateY(-1px);
-        }
-        .btn-secondary {
-            background-color: #ef4444; /* red-500 (Logout) */
-            color: white;
-            border-color: #dc2626;
-        }
-        .btn-secondary:hover {
-            background-color: #dc2626;
-            transform: translateY(-1px);
-        }
-
-        /* Modale */
-        .modal {
-            display: none;
-            position: fixed;
-            z-index: 1000;
-            left: 0;
-            top: 0;
-            width: 100%;
-            height: 100%;
-            overflow: auto;
-            background-color: rgba(0,0,0,0.7);
-            backdrop-filter: blur(4px);
-            justify-content: center;
-            align-items: center;
-        }
-        .modal-content {
-            background-color: #1f2937; /* Gray-800 pour un look sombre */
-            color: white;
-            padding: 30px;
-            border-radius: 12px;
-            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
-            max-width: 90%;
-            width: 450px;
-            border: 2px solid #374151;
-            animation: fadeIn 0.3s ease-out;
-        }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(-20px) scale(0.95); }
-            to { opacity: 1; transform: translateY(0) scale(1); }
-        }
-        .form-input {
-            width: 100%;
-            padding: 10px;
-            border: 1px solid #4b5563;
-            border-radius: 6px;
-            background-color: #374151;
-            color: white;
-            transition: border-color 0.2s;
-        }
-        .form-input:focus {
-            border-color: #10b981;
-            outline: none;
-        }
-        .close-btn {
-            color: #9ca3af;
-            float: right;
-            font-size: 28px;
+        /* Style personnalisé pour les marqueurs */
+        .marker-icon {
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            text-align: center;
+            line-height: 24px;
+            border: 2px solid white;
+            box-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+            font-size: 14px;
             font-weight: bold;
-            cursor: pointer;
         }
-        .close-btn:hover {
+        .marker-shop { background-color: #3b82f6; } /* Blue */
+        .marker-team { background-color: #10b981; } /* Green */
+        .marker-event { background-color: #f97316; } /* Orange */
+
+        body { overflow-x: hidden; }
+        #messageModal, #addMarkerModal { z-index: 1000; }
+        
+        /* Styles pour les onglets de filtre */
+        .tab {
+            padding: 6px 12px;
+            border-radius: 9999px;
+            background-color: transparent;
+            color: #4b5563; 
+            transition: all 0.2s;
+            border: 1px solid transparent;
+        }
+        .tab:hover {
+            background-color: #f3f4f6; 
+        }
+        .active-tab {
+            background-color: #1e3a8a; /* airsoft-blue */
             color: white;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
         }
-
-        /* Affichage de l'ID utilisateur (en bas à gauche) */
-        .user-id-pill {
-            position: fixed;
-            bottom: 20px;
-            left: 20px;
-            z-index: 50;
-            background-color: rgba(31, 41, 55, 0.8);
-            color: #9ca3af;
-            padding: 8px 12px;
-            border-radius: 8px;
-            font-size: 12px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
+        .map-type-tab {
+            padding: 4px 8px;
+            border-radius: 4px;
+            background-color: transparent;
+            color: #4b5563;
+            transition: all 0.2s;
         }
-
-        /* Overlay de chargement */
-        .loading-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background-color: #1f2937;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            z-index: 2000;
-            color: #10b981;
-            font-size: 1.5rem;
-            font-weight: 700;
+        .active-map-type-tab {
+            background-color: #f3f4f6;
+            font-weight: bold;
         }
     </style>
+    <!-- CSS Leaflet -->
 </head>
-<body class="bg-gray-100">
+<body class="font-sans bg-gray-50">
 
-    <div id="loadingOverlay" class="loading-overlay">
-        <span>Initialisation du système de cartographie...</span>
+    <!-- En-tête / Barre de navigation (Rétabli) -->
+    <header id="mainHeader" class="bg-airsoft-dark text-white p-3 shadow-lg">
+        <div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center space-y-3 md:space-y-0">
+            <!-- Logo et slogan -->
+            <div class="flex items-center space-x-2">
+                <span class="text-airsoft-orange text-3xl font-extrabold">AIRSOFT</span>
+                <span class="text-white text-3xl font-extrabold">MAP</span>
+                <p class="text-xs text-gray-300 ml-4 hidden sm:block">CARTE COLLABORATIVE AIRSOFT</p>
+            </div>
+            
+            <!-- Boutons d'action et Recherche -->
+            <div class="flex items-center space-x-3 w-full md:w-auto">
+                <!-- Bouton Ajouter un marqueur (le texte sera mis à jour par JS) -->
+                <button id="addMarkerBtn" class="bg-green-500 hover:bg-green-600 text-white font-semibold py-2 px-4 rounded-lg transition duration-300 shadow-md flex items-center text-sm">
+                    <svg id="markerIcon" class="w-5 h-5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v3m0 3h3m-3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    AJOUTER UN MARQUEUR
+                </button>
+
+                <!-- Champ de recherche -->
+                <div class="relative w-full sm:w-64">
+                    <input type="text" id="searchLocation" placeholder="Rechercher une ville ou une région..." class="w-full py-2 pl-3 pr-10 text-sm rounded-lg text-gray-800 focus:outline-none focus:ring-2 focus:ring-airsoft-orange" onkeydown="handleSearch(event)">
+                    <button class="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-500 hover:text-airsoft-orange" onclick="handleSearch({keyCode: 13})">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Barres de filtres et de types de carte -->
+    <div id="filterBar" class="bg-white shadow-md">
+        <div class="max-w-7xl mx-auto flex justify-between items-center px-3 py-2">
+            <!-- Onglets de filtre (Gauche) -->
+            <div id="filterTabs" class="flex flex-wrap space-x-2 text-sm font-semibold">
+                <button data-filter="all" class="tab active-tab">TOUT VOIR</button>
+                <button data-filter="shop" class="tab">SHOPS</button>
+                <button data-filter="team" class="tab">TEAMS</button>
+                <button data-filter="event" class="tab">ÉVÈNEMENTS</button>
+            </div>
+            
+            <!-- Type de carte (Droite) -->
+            <div class="flex space-x-2 text-sm text-gray-600 font-medium hidden sm:flex">
+                <button data-map-type="osm" class="map-type-tab active-map-type-tab">Plan</button>
+                <button data-map-type="satellite" class="map-type-tab">Satellite</button>
+                <button data-map-type="hybrid" class="map-type-tab">Mixte</button>
+            </div>
+        </div>
     </div>
-
+    
+    <!-- Conteneur de la carte -->
     <div id="map"></div>
 
-    <!-- HUD FLOTTANT (Centre supérieur) -->
-    <div id="mainHud" class="floating-hud">
-        <!-- Boutons d'authentification -->
-        <button id="authButton" class="btn-auth btn-base">Connexion</button>
-        <button id="logoutButton" class="btn-secondary btn-base hidden">Déconnexion</button>
-        
-        <!-- Boutons d'action -->
-        <!-- Le bouton est caché par défaut et affiché par updateUIForUser si l'utilisateur est connecté (même localement) -->
-        <button id="createEventBtn" class="btn-primary btn-base hidden">Créer Événement</button>
-        <button id="showEventsBtn" class="btn-base hidden" style="background-color: #3b82f6; color: white; border-color: #2563eb;">Centrer Carte</button>
-    </div>
-
-    <!-- Affichage de l'ID utilisateur (en bas à gauche) -->
-    <div id="userIdDisplayPill" class="user-id-pill hidden">
-        <span class="text-xs font-bold text-amber-400" id="userStatusText">Statut: Inconnu</span>
-        <span class="text-gray-400 mt-1 truncate" id="userIdFull">ID: ...</span>
-    </div>
-
-    <!-- MODALE DE CRÉATION D'ÉVÉNEMENT -->
-    <div id="createEventModal" class="modal">
-        <div class="modal-content">
-            <span class="close-btn" data-modal-id="createEventModal">&times;</span>
-            <h2 class="text-2xl font-bold mb-4 text-center">Rapport de Mission (Nouvel Événement)</h2>
-            <form id="createEventForm" class="space-y-4">
-                <input type="text" id="eventName" placeholder="Nom du Terrain / de l'Opération" required class="form-input">
-                <textarea id="eventDescription" placeholder="Description de l'événement et règles de base" required class="form-input"></textarea>
-                
-                <div class="flex space-x-2">
-                    <input type="text" id="eventLat" placeholder="Latitude (Cliquez sur la carte)" readonly required class="form-input bg-gray-600">
-                    <input type="text" id="eventLng" placeholder="Longitude (Cliquez sur la carte)" readonly required class="form-input bg-gray-600">
+    <!-- Modale de Saisie des Données -->
+    <div id="addMarkerModal" class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 hidden flex items-center justify-center">
+        <div class="bg-white p-6 rounded-xl shadow-2xl w-full max-w-lg">
+            <h3 class="text-2xl font-bold mb-4 text-airsoft-dark">Ajouter un nouveau marqueur</h3>
+            
+            <form id="addMarkerForm">
+                <div class="mb-4">
+                    <label for="markerName" class="block text-sm font-medium text-gray-700">Nom du lieu / de l'événement / de l'équipe :</label>
+                    <input type="text" id="markerName" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 focus:border-airsoft-blue focus:ring-airsoft-blue">
                 </div>
-                <p class="text-sm text-gray-500 pt-1">Cliquez sur l'emplacement souhaité sur la carte pour définir les coordonnées ci-dessus.</p>
-                
-                <button type="submit" id="addEventBtn" class="bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-4 rounded-lg shadow-lg w-full mt-4 transition duration-300">
-                    Déployer l'Événement
-                </button>
+
+                <div class="mb-4">
+                    <span class="block text-sm font-medium text-gray-700 mb-2">Type de Marqueur :</span>
+                    <div class="flex flex-wrap gap-4">
+                        <label class="inline-flex items-center p-2 border border-gray-200 rounded-lg transition duration-150 hover:bg-gray-50">
+                            <input type="radio" name="markerType" value="shop" checked class="form-radio text-airsoft-blue h-4 w-4">
+                            <span class="ml-2 text-gray-700 font-semibold">Shop (Boutique)</span>
+                        </label>
+                        <label class="inline-flex items-center p-2 border border-gray-200 rounded-lg transition duration-150 hover:bg-gray-50">
+                            <input type="radio" name="markerType" value="team" class="form-radio text-airsoft-blue h-4 w-4">
+                            <span class="ml-2 text-gray-700 font-semibold">Team (Équipe)</span>
+                        </label>
+                        <label class="inline-flex items-center p-2 border border-gray-200 rounded-lg transition duration-150 hover:bg-gray-50">
+                            <input type="radio" name="markerType" value="event" class="form-radio text-airsoft-blue h-4 w-4">
+                            <span class="ml-2 text-gray-700 font-semibold">Événement</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="flex space-x-4 mb-6">
+                    <div>
+                        <label for="markerLat" class="block text-sm font-medium text-gray-700">Latitude :</label>
+                        <input type="text" id="markerLat" readonly class="mt-1 block w-full rounded-md border-gray-300 bg-gray-100 shadow-sm p-2 text-sm">
+                    </div>
+                    <div>
+                        <label for="markerLon" class="block text-sm font-medium text-gray-700">Longitude :</label>
+                        <input type="text" id="markerLon" readonly class="mt-1 block w-full rounded-md border-gray-300 bg-gray-100 shadow-sm p-2 text-sm">
+                    </div>
+                </div>
+
+                <div class="flex justify-end space-x-3">
+                    <button type="button" onclick="closeAddMarkerModal()" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-semibold py-2 px-4 rounded-lg transition duration-300">Annuler</button>
+                    <button type="submit" class="bg-airsoft-orange hover:bg-airsoft-blue text-white font-semibold py-2 px-4 rounded-lg transition duration-300">Enregistrer le Marqueur</button>
+                </div>
             </form>
         </div>
     </div>
     
-    <!-- Modale de message (remplace alert()) -->
-    <div id="messageModal" class="modal">
-        <div class="modal-content text-center">
-            <h3 id="messageTitle" class="text-xl font-bold mb-3"></h3>
-            <p id="messageText" class="mb-5"></p>
-            <button class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-lg transition duration-300" onclick="closeModal('messageModal')">OK</button>
+    <!-- Modale de Message (remplace alert()) -->
+    <div id="messageModal" class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 hidden flex items-center justify-center">
+        <div class="bg-white p-6 rounded-xl shadow-2xl w-96 max-w-sm">
+            <h3 class="text-xl font-bold mb-3 text-airsoft-dark" id="modalTitle">Information</h3>
+            <p id="modalMessage" class="text-gray-700 mb-5"></p>
+            <button class="bg-airsoft-orange hover:bg-airsoft-blue text-white font-semibold py-2 px-4 rounded-lg w-full transition duration-300" onclick="hideModal()">Fermer</button>
         </div>
     </div>
+
+    <!-- NOUVEAU: ID Utilisateur fixé en bas à gauche -->
+    <div id="userIdDisplay" class="fixed bottom-4 left-4 bg-airsoft-dark text-white text-xs font-mono py-1 px-3 rounded-lg shadow-xl z-10 transition duration-300 hover:scale-[1.02]">
+        Initialisation de l'utilisateur...
+    </div>
+
+    <!-- Librairies externes (Leaflet et Firebase) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
     
-    <!-- Modale d'Authentification (pour connexion par jeton ou anonyme) -->
-    <div id="authModal" class="modal">
-        <div class="modal-content text-center">
-            <h2 class="text-2xl font-bold mb-4 text-amber-500" id="authModalTitle">Accès au Réseau</h2>
-            <p class="mb-6 text-gray-400" id="authModalMessage">
-                Pour assurer la sécurité des données, l'application doit s'authentifier. Continuer en tant qu'utilisateur invité permet la lecture seule.
-            </p>
-            <button id="guestLoginBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-lg shadow-md transition duration-300 w-full">
-                Continuer en tant qu'Invité
-            </button>
-        </div>
-    </div>
+    <!-- Firebase Imports -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, query, addDoc, onSnapshot, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-
-    <script>
-        // ===================================================================
-        // FIREBASE & APP SETUP (Configuration des dépendances)
-        // ===================================================================
-
-        // Variables globales fournies par l'environnement Canvas
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-airsoft-app-id';
-        const rawFirebaseConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : '{}';
-        
-        let firebaseConfig = {};
-        try {
-            // Tentative de parsing (la configuration est une chaîne JSON)
-            firebaseConfig = JSON.parse(rawFirebaseConfig);
-        } catch (e) {
-            console.error("Erreur de parsing de la configuration Firebase:", e);
-        }
-        
-        // Initialisation du jeton d'authentification (doit être un string ou null)
-        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
-        
-        // Variables globales pour Firebase/Map
+        // Déclaration des variables globales pour Firebase et Firestore
         let app, db, auth;
+        let userId = null;
+        let locationsRef; // Référence à la collection Firestore
+        let allLocations = []; // Cache local pour les données Firestore
+
+        // Constantes et variables Leaflet
+        const filterTabs = document.getElementById('filterTabs');
+        const mapTypeTabs = document.querySelectorAll('.map-type-tab'); 
+        const addMarkerBtn = document.getElementById('addMarkerBtn');
+        const addMarkerModal = document.getElementById('addMarkerModal');
+        const addMarkerForm = document.getElementById('addMarkerForm');
+        const userIdDisplay = document.getElementById('userIdDisplay'); // Cible le nouvel élément
+
+        let isAddingMarker = false; 
         let map;
-        let currentUserId = null;
-        let isGuestUser = false;
-        let unsubscribe = null; 
-        let isMapReady = false;
-        let isFirebaseAvailable = Object.keys(firebaseConfig).length > 0;
-        
-        const eventMarkers = new Map();
-        const MAX_RETRIES = 5;
+        let markerLayer; 
 
-        // Références DOM
-        const loadingOverlay = document.getElementById('loadingOverlay');
-        const authButton = document.getElementById('authButton');
-        const logoutButton = document.getElementById('logoutButton');
-        const createEventBtn = document.getElementById('createEventBtn');
-        const showEventsBtn = document.getElementById('showEventsBtn');
-        const authModal = document.getElementById('authModal');
-        const guestLoginBtn = document.getElementById('guestLoginBtn');
-        const userIdDisplayPill = document.getElementById('userIdDisplayPill');
-        const userStatusText = document.getElementById('userStatusText');
-        const userIdFull = document.getElementById('userIdFull');
-        const createEventModal = document.getElementById('createEventModal');
-        const createEventForm = document.getElementById('createEventForm');
-        const eventLatInput = document.getElementById('eventLat');
-        const eventLngInput = document.getElementById('eventLng');
-        const messageModal = document.getElementById('messageModal');
-        const messageTitle = document.getElementById('messageTitle');
-        const messageText = document.getElementById('messageText');
-        const authModalTitle = document.getElementById('authModalTitle');
-        const authModalMessage = document.getElementById('authModalMessage');
-        
-        // Flag pour le mode de placement du marqueur
-        let isPlacingMarker = false;
-        
-        // Génère un ID utilisateur aléatoire pour le mode sans Firebase
-        const localUserId = `LOCAL-${(Math.random().toString(36).substring(2, 10)).toUpperCase()}`;
-        const localEvents = new Map(); // Stockage local des événements
+        // --- GESTION DE LA MODALE DE MESSAGE (Fonctions maintenues) ---
 
-        // ===================================================================
-        // UTILITY FUNCTIONS (Fonctions utilitaires)
-        // ===================================================================
-        
-        /**
-         * Affiche une modale de message personnalisée (remplace alert()).
-         * @param {string} title - Le titre du message.
-         * @param {string} message - Le contenu du message.
-         */
-        function alertMessage(title, message) {
-            messageTitle.textContent = title;
-            messageText.textContent = message;
-            messageModal.style.display = 'flex';
+        window.showModal = function(title, message) {
+            document.getElementById('modalTitle').textContent = title;
+            document.getElementById('modalMessage').textContent = message;
+            document.getElementById('messageModal').classList.remove('hidden');
         }
 
-        /**
-         * Ferme une modale.
-         * @param {string} modalId - L'ID de la modale à fermer.
-         */
-        function closeModal(modalId) {
-            document.getElementById(modalId).style.display = 'none';
+        window.hideModal = function() {
+            document.getElementById('modalMessage').textContent = "";
+            document.getElementById('modalTitle').textContent = "Information";
+            document.getElementById('messageModal').classList.add('hidden');
         }
 
-        /**
-         * Met en place les écouteurs pour fermer les modales.
-         */
-        function setupModalListeners() {
-            document.querySelectorAll('.close-btn').forEach(btn => {
-                btn.onclick = (e) => {
-                    const modalId = e.target.dataset.modalId;
-                    if (modalId) {
-                        closeModal(modalId);
-                    }
-                };
-            });
-            window.onclick = (e) => {
-                if (e.target.classList.contains('modal')) {
-                    e.target.style.display = 'none';
-                }
-            };
+        // --- GESTION DU FLUX D'AJOUT DE MARQUEUR ---
+
+        window.toggleMarkerPlacementMode = function() {
+            isAddingMarker = !isAddingMarker;
+
+            if (isAddingMarker) {
+                // Mode ACTIVÉ : Prêt à cliquer
+                addMarkerBtn.classList.remove('bg-green-500', 'hover:bg-green-600');
+                addMarkerBtn.classList.add('bg-airsoft-orange', 'hover:bg-airsoft-blue', 'animate-pulse');
+                addMarkerBtn.innerHTML = `
+                    <svg class="w-5 h-5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    ANNULER LE PLACEMENT
+                `;
+                showModal("Placement de Marqueur", "Cliquez sur la carte à l'endroit exact où vous souhaitez ajouter un marqueur.");
+            } else {
+                // Mode DÉSACTIVÉ : Retour à l'état initial
+                resetAddMarkerButton();
+            }
         }
 
+        function resetAddMarkerButton() {
+            addMarkerBtn.classList.add('bg-green-500', 'hover:bg-green-600');
+            addMarkerBtn.classList.remove('bg-airsoft-orange', 'hover:bg-airsoft-blue', 'animate-pulse');
+            addMarkerBtn.innerHTML = `
+                <svg class="w-5 h-5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v3m0 3h3m-3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                AJOUTER UN MARQUEUR
+            `;
+        }
 
-        // ===================================================================
-        // LEAFLET MAP LOGIC (Logique de la carte)
-        // ===================================================================
+        window.showAddMarkerForm = function(lat, lon) {
+            document.getElementById('markerLat').value = lat.toFixed(6);
+            document.getElementById('markerLon').value = lon.toFixed(6);
+            document.getElementById('markerName').value = ''; 
+            
+            addMarkerModal.classList.remove('hidden'); 
+            addMarkerForm.classList.remove('hidden');
 
-        /**
-         * Initialise la carte Leaflet et les gestionnaires d'événements.
-         */
-        function initMap() {
-            if (typeof L === 'undefined') {
-                console.error("Leaflet n'est pas chargé. Impossible d'initialiser la carte.");
+            isAddingMarker = false;
+            resetAddMarkerButton();
+        }
+
+        window.closeAddMarkerModal = function() {
+            addMarkerModal.classList.add('hidden');
+            isAddingMarker = false; 
+            resetAddMarkerButton(); 
+        }
+
+        /** Gère la soumission du formulaire et ENREGISTRE DANS FIRESTORE */
+        window.saveNewMarker = async function(event) {
+            event.preventDefault(); 
+
+            if (!userId) {
+                showModal("Erreur", "L'utilisateur n'est pas encore authentifié. Veuillez patienter.");
                 return;
             }
-            
-            const defaultLat = 46.603354;
-            const defaultLng = 1.888334;
-            
-            map = L.map('map').setView([defaultLat, defaultLng], 6);
 
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-                maxZoom: 19,
-            }).addTo(map);
+            const name = document.getElementById('markerName').value.trim();
+            const lat = parseFloat(document.getElementById('markerLat').value);
+            const lon = parseFloat(document.getElementById('markerLon').value);
+            const type = document.querySelector('input[name="markerType"]:checked').value;
 
-            // Gestionnaire de clics sur la carte pour définir les coordonnées d'un nouvel événement
-            map.on('click', (e) => {
-                if (isPlacingMarker) {
-                    eventLatInput.value = e.latlng.lat.toFixed(6);
-                    eventLngInput.value = e.latlng.lng.toFixed(6);
-                    console.log(`Coordonnées sélectionnées: ${e.latlng.lat}, ${e.latlng.lng}`);
-                    
-                    // Désactiver le mode de placement après la sélection
-                    isPlacingMarker = false;
-                    map.getContainer().style.cursor = 'default';
-                    createEventBtn.classList.remove('bg-yellow-600', 'hover:bg-yellow-700');
-                    createEventBtn.classList.add('btn-primary');
-                }
-            });
-            
-            loadingOverlay.classList.add('hidden');
-            loadingOverlay.style.display = 'none';
-            isMapReady = true;
-
-            // En mode déconnecté, tente d'afficher les événements locaux
-            if (!isFirebaseAvailable) {
-                updateLocalMarkers();
+            if (!name) {
+                showModal("Erreur", "Veuillez donner un nom au lieu/événement/équipe.");
+                return;
             }
-        }
 
-        /**
-         * Met à jour la carte avec un marqueur.
-         */
-        function addOrUpdateMarker(eventData) {
-            if (!isMapReady) return;
-
-            const eventId = eventData.id;
-            const lat = eventData.lat;
-            const lng = eventData.lng;
-            
-            const creatorId = eventData.creatorId || 'Inconnu';
-            const displayCreatorId = creatorId.length > 8 ? creatorId.substring(0, 8) + '...' : creatorId;
-
-            // En mode Firebase, on vérifie l'UID. En mode local, on vérifie l'ID aléatoire
-            const canDelete = currentUserId && creatorId === currentUserId && !isGuestUser;
-            
-            const popupContent = `
-                <div class="p-2 text-gray-800">
-                    <div class="font-bold text-lg">${eventData.name}</div>
-                    <div class="text-sm mb-2">${eventData.description}</div>
-                    <div class="text-xs text-gray-500">Créateur: ${displayCreatorId}</div>
-                    ${canDelete ? 
-                        '<button class="delete-btn mt-2 text-red-500 hover:text-red-700 font-semibold text-xs" data-id="' + eventId + '">Supprimer</button>' : ''
-                    }
-                </div>
-            `;
-
-            let marker = eventMarkers.get(eventId);
-
-            if (marker) {
-                marker.setLatLng([lat, lng]);
-                marker.setPopupContent(popupContent);
-            } else {
-                marker = L.marker([lat, lng]).addTo(map);
-                marker.bindPopup(popupContent);
-                eventMarkers.set(eventId, marker);
-                
-                marker.on('popupopen', (e) => {
-                    const btn = e.popup.getElement().querySelector('.delete-btn');
-                    if (btn) {
-                        btn.addEventListener('click', () => {
-                            if (isFirebaseAvailable) {
-                                handleDeleteEvent(btn.dataset.id);
-                            } else {
-                                handleLocalDeleteEvent(btn.dataset.id);
-                            }
-                        });
-                    }
+            try {
+                // 1. Enregistrement dans Firestore (le onSnapshot mettra à jour la carte)
+                await addDoc(locationsRef, {
+                    name,
+                    lat,
+                    lon,
+                    type,
+                    timestamp: new Date().toISOString(),
+                    creatorId: userId 
                 });
+                
+                closeAddMarkerModal();
+                showModal("Marqueur Sauvegardé", `Le marqueur "${name}" a été ajouté et est maintenant visible par tous.`);
+
+            } catch (error) {
+                console.error("Erreur lors de l'enregistrement dans Firestore:", error);
+                showModal("Erreur de Sauvegarde", "Échec de l'enregistrement du marqueur. Veuillez réessayer.");
             }
         }
         
-        /**
-         * Supprime un marqueur.
-         */
-        function removeMarker(eventId) {
-            const markerToRemove = eventMarkers.get(eventId);
-            if (markerToRemove) {
-                map.removeLayer(markerToRemove);
-                eventMarkers.delete(eventId);
-            }
-        }
+        // --- AUTHENTIFICATION ET FIRESTORE ---
 
-
-        // ===================================================================
-        // DATA LOGIC (Logique des données: Firebase ou Local)
-        // ===================================================================
-
-        // --- Logique FIREBASE (Si disponible) ---
-
-        /**
-         * Récupère la référence de la collection publique pour les événements.
-         */
-        function getEventsCollectionRef() {
-            return collection(db, 'artifacts', appId, 'public', 'data', 'airsoft_events');
-        }
-
-        /**
-         * Écoute les changements en temps réel via Firestore.
-         */
-        function listenToEvents() {
-            if (!isFirebaseAvailable) return;
-
-            if (unsubscribe) {
-                unsubscribe();
-            }
-            
-            const eventsCollectionRef = getEventsCollectionRef();
-
-            unsubscribe = onSnapshot(eventsCollectionRef, (snapshot) => {
-                snapshot.docChanges().forEach((change) => {
-                    const eventData = { id: change.doc.id, ...change.doc.data() };
-                    
-                    if (change.type === "added" || change.type === "modified") {
-                        if (eventData.lat && eventData.lng) {
-                            addOrUpdateMarker(eventData);
+        async function signInUser() {
+            return new Promise(resolve => {
+                onAuthStateChanged(auth, async (user) => {
+                    if (!user) {
+                        try {
+                             if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                                await signInWithCustomToken(auth, __initial_auth_token);
+                            } else {
+                                await signInAnonymously(auth);
+                            }
+                        } catch (e) {
+                            console.error("Échec de la connexion Firebase:", e);
+                            userId = crypto.randomUUID(); // Fallback ID
                         }
                     } 
                     
-                    if (change.type === "removed") {
-                        removeMarker(change.doc.id);
+                    // L'utilisateur est maintenant connecté (anonyme ou via token)
+                    userId = auth.currentUser?.uid || crypto.randomUUID();
+                    // Mise à jour de l'affichage en bas à gauche
+                    userIdDisplay.textContent = `Mon ID: ${userId}`; 
+                    resolve();
+                });
+            });
+        }
+        
+        /** Configure l'écoute en temps réel des marqueurs Firestore */
+        function setupRealtimeListener() {
+            // Requête pour écouter tous les documents de la collection publique
+            const q = query(locationsRef);
+
+            onSnapshot(q, (snapshot) => {
+                allLocations = [];
+                snapshot.forEach((doc) => {
+                    const data = doc.data();
+                    // On stocke l'ID du document et les données
+                    allLocations.push({ id: doc.id, ...data }); 
+                });
+
+                // Ré-appliquer le filtre actuel avec les nouvelles données
+                const currentFilter = document.querySelector('.tab.active-tab').dataset.filter;
+                renderMarkers(currentFilter);
+            }, (error) => {
+                console.error("Erreur lors de la récupération des marqueurs:", error);
+                showModal("Erreur de Base de Données", "Impossible de charger les marqueurs existants.");
+            });
+        }
+        
+        // --- FONCTIONS CARTE (LEAFLET) ---
+        
+        function addBaseLayer() {
+             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+            }).addTo(map);
+        }
+
+        async function initMap() {
+            // Initialisation de Firebase
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+            const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+            
+            // Si la config est vide, on ne peut pas continuer.
+            if (Object.keys(firebaseConfig).length === 0) {
+                 showModal("Erreur", "Configuration Firebase manquante. Le système de sauvegarde ne fonctionnera pas.");
+                 return;
+            }
+
+            try {
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                setLogLevel('Debug');
+                
+                // Définir la référence de la collection publique
+                locationsRef = collection(db, 'artifacts', appId, 'public', 'data', 'airsoft_locations');
+
+                // 1. Attendre que l'utilisateur soit connecté et que son ID soit défini
+                await signInUser(); 
+                
+                // 2. Initialiser la carte Leaflet
+                const FRANCE_CENTER = [46.603354, 1.888334]; 
+                const INITIAL_ZOOM = 6;
+                map = L.map('map').setView(FRANCE_CENTER, INITIAL_ZOOM);
+                map.attributionControl.setPrefix('Airsoft MAP');
+
+                markerLayer = new L.LayerGroup(); 
+                markerLayer.addTo(map);
+
+                addBaseLayer();
+                map.invalidateSize(); 
+
+                // 3. Démarrer l'écoute des marqueurs depuis Firestore
+                setupRealtimeListener();
+
+                // --- ATTACHEMENT DES ÉVÉNEMENTS ---
+
+                if (filterTabs) {
+                    filterTabs.addEventListener('click', (e) => {
+                        if (e.target.tagName === 'BUTTON') {
+                            document.querySelectorAll('.tab').forEach(btn => btn.classList.remove('active-tab'));
+                            e.target.classList.add('active-tab');
+                            renderMarkers(e.target.dataset.filter); // Rendu des marqueurs mis à jour
+                        }
+                    });
+                }
+
+                mapTypeTabs.forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        document.querySelectorAll('.map-type-tab').forEach(b => b.classList.remove('active-map-type-tab'));
+                        btn.classList.add('active-map-type-tab');
+                        setMapTileLayer(btn.dataset.mapType);
+                    });
+                });
+
+                addMarkerBtn.addEventListener('click', toggleMarkerPlacementMode);
+                addMarkerForm.addEventListener('submit', saveNewMarker);
+
+                map.on('click', (e) => {
+                    if (isAddingMarker) {
+                        const latlng = e.latlng;
+                        showAddMarkerForm(latlng.lat, latlng.lng);
+                        map.setView(latlng, map.getZoom() < 10 ? 14 : map.getZoom());
                     }
                 });
 
-                showEventsBtn.classList.toggle('hidden', eventMarkers.size === 0);
-                
-            }, (error) => {
-                console.error("Erreur d'écoute Firestore:", error);
-                alertMessage("Erreur BDD", "Erreur de connexion en temps réel à la base de données. Veuillez vérifier la console.");
-            });
-        }
 
-        /**
-         * Gère la sauvegarde d'un nouvel événement (Firebase).
-         */
-        async function handleSaveEvent(newEvent) {
-            try {
-                const docRef = await addDoc(getEventsCollectionRef(), newEvent);
-                alertMessage("Succès (Firebase)", "Événement déployé avec succès. ID: " + docRef.id);
-            } catch (e) {
-                console.error("Erreur lors de l'ajout de l'événement:", e);
-                alertMessage("Erreur Firestore", "Erreur lors de l'ajout de l'événement. Vérifiez vos règles de sécurité.");
-            }
-        }
-        
-        /**
-         * Gère la suppression d'un événement (Firebase).
-         */
-        async function handleDeleteEvent(eventId) {
-            if (!currentUserId || isGuestUser) {
-                alertMessage("Accès Refusé", "Vous devez être connecté (non invité) et être le créateur pour supprimer un événement.");
-                return;
-            }
-            
-            try {
-                const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'airsoft_events', eventId);
-                await deleteDoc(docRef);
-                alertMessage("Suppression (Firebase)", "Événement supprimé.");
-            } catch (e) {
-                console.error("Erreur lors de la suppression:", e);
-                alertMessage("Erreur Firestore", "Échec de la suppression. Vérifiez vos permissions.");
-            }
-        }
-
-        // --- Logique LOCALE (Si Firebase est indisponible) ---
-        
-        /**
-         * Met à jour les marqueurs à partir du stockage local.
-         */
-        function updateLocalMarkers() {
-            // Supprimer tous les marqueurs existants
-            eventMarkers.forEach(marker => map.removeLayer(marker));
-            eventMarkers.clear();
-
-            // Ajouter les marqueurs locaux
-            localEvents.forEach(eventData => {
-                addOrUpdateMarker(eventData);
-            });
-            
-            showEventsBtn.classList.toggle('hidden', localEvents.size === 0);
-        }
-
-        /**
-         * Gère la sauvegarde d'un nouvel événement (Local).
-         */
-        function handleLocalSaveEvent(newEvent) {
-            // En mode simulation, l'invité local peut créer (pour test), mais le statut reste "Invité"
-            if (!currentUserId) {
-                 alertMessage("Erreur", "Tentative de création sans ID utilisateur local.");
-                 return;
-            }
-            
-            const newId = crypto.randomUUID();
-            const eventWithId = { ...newEvent, id: newId };
-            localEvents.set(newId, eventWithId);
-            updateLocalMarkers();
-            alertMessage("Succès (Local)", "Événement enregistré localement.");
-        }
-        
-        /**
-         * Gère la suppression d'un événement (Local).
-         */
-        function handleLocalDeleteEvent(eventId) {
-            // En mode local, on vérifie l'ID et on autorise la suppression même en tant qu'invité (mode simulation)
-            const eventData = localEvents.get(eventId);
-            if (eventData && eventData.creatorId === currentUserId) {
-                localEvents.delete(eventId);
-                updateLocalMarkers();
-                alertMessage("Suppression (Local)", "Événement local supprimé.");
-            } else {
-                alertMessage("Accès Refusé", "Vous n'êtes pas le créateur de cet événement local.");
-            }
-        }
-
-
-        // --- Gestionnaire de soumission de formulaire (Universel) ---
-        
-        async function handleFormSubmission(e) {
-            e.preventDefault();
-            
-            const name = document.getElementById('eventName').value.trim();
-            const description = document.getElementById('eventDescription').value.trim();
-            const lat = parseFloat(eventLatInput.value);
-            const lng = parseFloat(eventLngInput.value);
-
-            if (!name || !description || isNaN(lat) || isNaN(lng)) {
-                alertMessage("Données Incomplètes", "Veuillez remplir tous les champs et cliquer sur la carte pour définir les coordonnées.");
-                return;
-            }
-
-            // Si Firebase est disponible ET l'utilisateur est un VRAI invité, on refuse.
-            if (isFirebaseAvailable && isGuestUser) {
-                 alertMessage("Accès Refusé", "Les invités ne peuvent pas créer d'événements persistants. Veuillez vous connecter.");
-                 return;
-            }
-            
-            // Note: En mode simulation (isFirebaseAvailable=false), on autorise la création pour le test.
-            if (!currentUserId) {
-                alertMessage("Erreur d'Authentification", "ID utilisateur non défini.");
-                return;
-            }
-
-            const newEvent = {
-                name: name,
-                description: description,
-                lat: lat,
-                lng: lng,
-                creatorId: currentUserId,
-                createdAt: new Date().toISOString()
-            };
-            
-            if (isFirebaseAvailable) {
-                await handleSaveEvent(newEvent);
-            } else {
-                handleLocalSaveEvent(newEvent);
-            }
-
-            closeModal('createEventModal');
-            createEventForm.reset();
-        }
-
-        // ===================================================================
-        // AUTHENTICATION & UI MANAGEMENT (Gestion de l'authentification et de l'UI)
-        // ===================================================================
-
-        /**
-         * Gère les tentatives d'authentification initiales (jeton, puis anonyme).
-         */
-        async function attemptInitialAuth(retries = 0) {
-            if (!isFirebaseAvailable) {
-                 // MODE HORS LIGNE (Simulation locale)
-                updateUIForUser({ uid: localUserId, isAnonymous: true });
-                return;
-            }
-
-            // MODE FIREBASE (Tentatives réelles)
-            if (retries >= MAX_RETRIES) {
-                console.error("Échec de l'authentification initiale après plusieurs tentatives.");
-                alertMessage("Authentification", "Impossible de se connecter au service Firebase après plusieurs tentatives.");
-                return;
-            }
-
-            try {
-                if (initialAuthToken) {
-                    await signInWithCustomToken(auth, initialAuthToken);
-                } else {
-                    await signInAnonymously(auth);
-                }
-            } catch (error) {
-                console.error(`Tentative d'authentification échouée (essai ${retries + 1}/${MAX_RETRIES}):`, error);
-                const delay = Math.pow(2, retries) * 1000 + (Math.random() * 1000); // Backoff exponentiel
-                await new Promise(resolve => setTimeout(resolve, delay));
-                attemptInitialAuth(retries + 1);
-            }
-        }
-        
-        /**
-         * Simule la déconnexion pour le mode local
-         */
-        function handleLocalLogout() {
-            currentUserId = null;
-            isGuestUser = false;
-            updateUIForUser(null);
-            authModal.style.display = 'flex'; // Réafficher la modale pour se reconnecter
-        }
-
-
-        /**
-         * Met à jour l'interface utilisateur en fonction de l'état de l'utilisateur.
-         * @param {object | null} user - Objet utilisateur Firebase ou objet simulé {uid, isAnonymous}
-         */
-        function updateUIForUser(user) {
-            if (user) {
-                // État connecté
-                currentUserId = user.uid;
-                isGuestUser = user.isAnonymous;
-                
-                authModal.style.display = 'none';
-
-                if (isGuestUser) {
-                    userStatusText.textContent = isFirebaseAvailable ? 'Statut: Invité (Lecture)' : 'Statut: Simulation Locale';
-                    userStatusText.classList.remove('text-green-400');
-                    userStatusText.classList.add('text-amber-400');
-                    authButton.classList.remove('hidden'); // Bouton Connexion reste visible pour un Invité (se connecter en non-invité)
-                    
-                    // En mode simulation (non Firebase), on permet la création pour le test
-                    createEventBtn.classList.remove('hidden'); 
-                    
-                } else {
-                    userStatusText.textContent = 'Statut: Agent Actif';
-                    userStatusText.classList.remove('text-amber-400');
-                    userStatusText.classList.add('text-green-400');
-                    createEventBtn.classList.remove('hidden');
-                    authButton.classList.add('hidden'); // Bouton Connexion masqué
-                }
-
-                userIdFull.textContent = `ID: ${currentUserId}`;
-                userIdDisplayPill.classList.remove('hidden');
-                logoutButton.classList.remove('hidden');
-                
-                if (isFirebaseAvailable) {
-                    listenToEvents();
-                } else {
-                    updateLocalMarkers();
-                }
-
-            } else {
-                // État déconnecté
-                currentUserId = null;
-                isGuestUser = false;
-                
-                userIdDisplayPill.classList.add('hidden');
-                logoutButton.classList.add('hidden');
-                createEventBtn.classList.add('hidden');
-                authButton.classList.remove('hidden');
-                
-                if (isFirebaseAvailable) {
-                    // Si déconnecté de Firebase, on affiche la modale pour se reconnecter.
-                    authModal.style.display = 'flex';
-                    if (unsubscribe) {
-                        unsubscribe();
-                        unsubscribe = null;
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape') {
+                        if (addMarkerModal.classList.contains('hidden') && isAddingMarker) {
+                            toggleMarkerPlacementMode();
+                            showModal("Annulation", "Placement de marqueur annulé.");
+                        } else if (!addMarkerModal.classList.contains('hidden')) {
+                            closeAddMarkerModal();
+                            showModal("Annulation", "Saisie de marqueur annulée.");
+                        }
                     }
-                } else {
-                    // En mode local, on revient à l'état initial (modale visible)
-                    authModal.style.display = 'flex';
-                }
-
-                // Nettoyer les marqueurs (même s'ils sont locaux)
-                eventMarkers.forEach(marker => map.removeLayer(marker));
-                eventMarkers.clear();
+                });
+            } catch (e) {
+                 console.error("Erreur critique d'initialisation (Firebase/Map):", e);
+                 showModal("Erreur Critique", "Échec de l'initialisation de l'application. Vérifiez la console pour les détails.");
             }
         }
 
-        /**
-         * Configure Firebase et les écouteurs.
-         */
-        async function setupApp() {
-            // 1. Initialisation de la carte (indépendante de Firebase)
-            initMap();
-            
-            // 2. Vérification de la configuration Firebase
-            if (!isFirebaseAvailable) {
-                console.warn("Configuration Firebase manquante. L'application fonctionne en mode hors ligne (non collaboratif).");
-                
-                authModalTitle.textContent = "Mode Simulation Hors Ligne";
-                authModalMessage.innerHTML = "La configuration de la base de données est manquante. Les événements créés ne seront **pas persistants** (non sauvegardés). Cliquez pour commencer la simulation.";
-                guestLoginBtn.textContent = "Commencer la Simulation";
-                
-                // --- Gestionnaire des clics pour le mode HORS LIGNE ---
-                authButton.onclick = () => authModal.style.display = 'flex';
-                guestLoginBtn.onclick = () => {
-                    closeModal('authModal');
-                    attemptInitialAuth(0); // Simule la connexion
-                };
-                logoutButton.onclick = handleLocalLogout; // Gère la déconnexion locale
+        function setMapTileLayer(type) {
+            if (!map) return; 
 
-                // Afficher la modale initiale pour démarrer la simulation
-                authModal.style.display = 'flex'; 
+            map.eachLayer(function (layer) {
+                // FIX: Assurer que layer.options et layer.options.attribution existent avant d'appeler .includes()
+                // On utilise une attribution vide si elle est nulle pour éviter l'erreur de TypeError.
+                const attribution = (layer.options && layer.options.attribution) ? layer.options.attribution : '';
 
-            } else {
-                try {
-                    // 3. Initialisation de Firebase
-                    app = initializeApp(firebaseConfig);
-                    auth = getAuth(app);
-                    db = getFirestore(app);
-                    
-                    if (typeof setLogLevel !== 'undefined') setLogLevel('Debug');
+                if (attribution.includes('OpenStreetMap') || attribution.includes('Esri') || attribution.includes('CartoDB')) {
+                    map.removeLayer(layer);
+                }
+            });
 
-                    // 4. Gestion de l'état d'authentification
-                    onAuthStateChanged(auth, (user) => {
-                        updateUIForUser(user);
+            markerLayer.addTo(map);
+
+            let tileLayer;
+
+            switch (type) {
+                case 'satellite':
+                    tileLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                        maxZoom: 19,
+                        attribution: 'Tiles &copy; Esri'
                     });
+                    break;
+                case 'hybrid':
+                    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                        maxZoom: 19,
+                        attribution: 'Tiles &copy; Esri'
+                    }).addTo(map);
 
-                    // 5. Gestionnaire des clics pour FIREBASE
-                    authButton.onclick = () => authModal.style.display = 'flex';
-                    guestLoginBtn.onclick = () => {
-                        closeModal('authModal');
-                        attemptInitialAuth(0); // Connexion anonyme via Firebase
-                    };
-                    logoutButton.onclick = () => signOut(auth); // Déconnexion Firebase réelle
+                    tileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {
+                        attribution: 'Labels &copy; CartoDB &mdash; Map data &copy; OpenStreetMap contributors',
+                        maxZoom: 19,
+                    });
+                    break;
+                case 'osm': 
+                default:
+                    tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        maxZoom: 19,
+                        attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                    });
+            }
+            
+            if (tileLayer) {
+                tileLayer.addTo(map);
+            }
+        }
+
+        function addStyledMarker(lat, lon, name, type) {
+            if (typeof L === 'undefined') return;
+
+            let className = 'marker-icon';
+            let initial = '';
+
+            switch (type) {
+                case 'shop':
+                    className += ' marker-shop';
+                    initial = 'S';
+                    break;
+                case 'team':
+                    className += ' marker-team';
+                    initial = 'T';
+                    break;
+                case 'event':
+                    className += ' marker-event';
+                    initial = 'E';
+                    break;
+                default:
+                    className += ' bg-gray-500';
+            }
+
+            const icon = L.divIcon({
+                className: className,
+                html: initial,
+                iconSize: [24, 24],
+                iconAnchor: [12, 24],
+                popupAnchor: [0, -12]
+            });
+
+            const marker = L.marker([lat, lon], { icon: icon, type: type });
+            marker.bindPopup(`<b>${name}</b><br>Type: ${type.toUpperCase()}`);
+            markerLayer.addLayer(marker);
+        }
+
+        /** Rendu des marqueurs mis à jour depuis Firestore. */
+        window.renderMarkers = function(filterType) {
+            if (!markerLayer) return;
+
+            markerLayer.clearLayers();
+
+            const filteredLocations = allLocations.filter(loc => filterType === 'all' || loc.type === filterType);
+            
+            filteredLocations.forEach(loc => {
+                addStyledMarker(loc.lat, loc.lon, loc.name, loc.type);
+            });
+        }
+
+        // --- GESTION DES INTERACTIONS UTILISATEUR (Recherche) ---
+        
+        window.handleSearch = async function(event) {
+            if (event.keyCode === 13 || event.type === 'click') {
+                const query = document.getElementById('searchLocation').value.trim();
+                if (query === '' || !map) return;
+                
+                const NOMINATIM_URL = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1`;
+
+                try {
+                    const searchInput = document.getElementById('searchLocation');
+                    searchInput.placeholder = "Recherche en cours...";
+                    searchInput.disabled = true;
+
+                    const response = await fetch(NOMINATIM_URL);
+                    const data = await response.json();
                     
-                    // Tente l'authentification initiale (token ou anonyme)
-                    attemptInitialAuth(0); 
+                    searchInput.placeholder = "Rechercher une ville ou une région...";
+                    searchInput.disabled = false;
+
+                    if (data && data.length > 0) {
+                        const display_name = data[0].display_name;
+
+                        if (data[0].boundingbox) {
+                            const bb = data[0].boundingbox;
+                            const southWest = [parseFloat(bb[0]), parseFloat(bb[2])];
+                            const northEast = [parseFloat(bb[1]), parseFloat(bb[3])];
+                            const bounds = L.latLngBounds(southWest, northEast);
+                            
+                            map.fitBounds(bounds, { padding: [50, 50] }); 
+                            showModal("Recherche Réussie", `Vue ajustée sur : ${display_name}`);
+
+                        } else {
+                            const lat = parseFloat(data[0].lat);
+                            const lon = parseFloat(data[0].lon);
+                            let zoomLevel = 14; 
+                            map.setView([lat, lon], zoomLevel);
+                            showModal("Recherche Réussie", `Zoom sur : ${display_name}`);
+                        }
+
+                    } else {
+                        showModal("Recherche", `Aucun résultat trouvé pour "${query}".`);
+                    }
 
                 } catch (error) {
-                    console.error("Erreur critique lors de l'initialisation de Firebase:", error);
-                    loadingOverlay.textContent = `Erreur critique BDD: ${error.message}`;
-                    // En cas d'erreur Firebase, basculer en mode local
-                    isFirebaseAvailable = false;
-                    setupApp();
-                    return;
+                    console.error("Erreur lors de la recherche Nominatim:", error);
+                    showModal("Erreur de Recherche", "Une erreur est survenue lors de la connexion au service de géocodage.");
+                    document.getElementById('searchLocation').placeholder = "Rechercher une ville ou une région...";
+                    document.getElementById('searchLocation').disabled = false;
                 }
             }
-
-            // 6. Gestionnaires d'événements universels
-            
-            createEventBtn.onclick = () => {
-                if (isFirebaseAvailable && isGuestUser) {
-                    alertMessage("Accès Refusé", "Les invités ne peuvent pas créer d'événements persistants. Veuillez vous connecter.");
-                    return;
-                }
-                
-                createEventModal.style.display = 'flex';
-                isPlacingMarker = true;
-                map.getContainer().style.cursor = 'crosshair';
-                createEventBtn.classList.remove('btn-primary');
-                createEventBtn.classList.add('bg-yellow-600', 'hover:bg-yellow-700');
-                alertMessage("Mode Placement", "Cliquez sur la carte à l'endroit où l'événement doit être localisé.");
-            };
-            
-            showEventsBtn.onclick = () => {
-                if (map && eventMarkers.size > 0) {
-                    const markersArray = Array.from(eventMarkers.values());
-                    const group = new L.featureGroup(markersArray);
-                    map.fitBounds(group.getBounds().pad(0.1));
-                } else {
-                        alertMessage("Aucun Événement", "Aucun événement n'est actuellement déployé sur la carte.");
-                }
-            };
-            
-            createEventForm.onsubmit = handleFormSubmission;
-            setupModalListeners();
         }
 
-        window.onload = setupApp;
-    </script>
-    <script type="module">
-        // Importations Firebase
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, onSnapshot, collection, addDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-        // Exposer les fonctions nécessaires à la portée globale
-        window.initializeApp = initializeApp;
-        window.getAuth = getAuth;
-        window.signInAnonymously = signInAnonymously;
-        window.signInWithCustomToken = signInWithCustomToken;
-        window.onAuthStateChanged = onAuthStateChanged;
-        window.signOut = signOut;
-        window.getFirestore = getFirestore;
-        window.doc = doc;
-        window.onSnapshot = onSnapshot;
-        window.collection = collection;
-        window.addDoc = addDoc;
-        window.deleteDoc = deleteDoc;
-        window.setLogLevel = setLogLevel;
+        // --- DÉMARRAGE DE L'APPLICATION ---
+        
+        window.onload = function() {
+            if (typeof L !== 'undefined' && typeof L.map === 'function') {
+                initMap();
+            } else {
+                showModal("Erreur Critique", "Échec du chargement de la librairie cartographique (Leaflet).");
+            }
+        };
     </script>
 </body>
 </html>
