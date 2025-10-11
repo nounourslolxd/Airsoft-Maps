@@ -185,6 +185,15 @@
             border: 1px solid #d1d5db;
             border-radius: 8px;
         }
+        #firebaseui-auth-container {
+            margin-top: 20px;
+        }
+        .user-id-full {
+            font-size: 10px;
+            word-break: break-all;
+            opacity: 0.7;
+            margin-top: 5px;
+        }
 
         /* ---------------- PANNEAU LATÉRAL ---------------- */
         .event-list-panel {
@@ -246,7 +255,10 @@
     </div>
 
     <!-- Affichage de l'ID utilisateur/statut (en bas à droite) -->
-    <div id="user-id-display" class="user-id-pill" style="display:none;"></div>
+    <div id="user-id-display" class="user-id-pill flex flex-col items-start" style="display:none;">
+        <span id="user-status-text"></span>
+        <span id="user-id-full" class="user-id-full"></span>
+    </div>
     
     <div id="notification" class="notification"></div>
 
@@ -255,7 +267,8 @@
         <div class="modal-content auth">
             <span class="close-btn">&times;</span>
             <h2 class="text-xl font-bold mb-4">Connexion</h2>
-            <div id="firebaseui-auth-container"></div>
+            <!-- FirebaseUI sera rendu ici -->
+            <div id="firebaseui-auth-container"></div> 
             <p class="text-center mt-4">ou</p>
             <button id="guest-login-btn" class="btn-secondary btn-base w-full mt-4">Continuer en tant qu'invité</button>
         </div>
@@ -316,10 +329,11 @@
         <ul id="events-list" class="mt-4 space-y-1"></ul>
     </div>
 
-    <!-- Chargement des librairies Firebase -->
+    <!-- Chargement des librairies Firebase (Compat v9) -->
     <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore-compat.js"></script>
+    <!-- FirebaseUI pour l'interface de connexion -->
     <script src="https://cdn.firebase.com/libs/firebaseui/3.5.2/firebaseui.js"></script>
     <link type="text/css" rel="stylesheet" href="https://cdn.firebase.com/libs/firebaseui/3.5.2/firebaseui.css" />
 
@@ -340,7 +354,8 @@
         let isGuestUser = false;
         let unsubscribe = null;
         let isPanelVisible = false;
-        let isCreationMode = false; // NOUVELLE VARIABLE : État du mode création
+        let isCreationMode = false; 
+        let ui; // Instance de FirebaseUI (pour la connexion standard)
 
         // Références aux éléments du DOM
         const mapElement = document.getElementById('map');
@@ -354,6 +369,8 @@
         const authButton = document.getElementById('auth-button');
         const logoutButton = document.getElementById('logout-button');
         const userIdDisplay = document.getElementById('user-id-display');
+        const userStatusText = document.getElementById('user-status-text');
+        const userIdFull = document.getElementById('user-id-full');
         const guestLoginBtn = document.getElementById('guest-login-btn');
         const createEventForm = document.getElementById('create-event-form');
         const signupEventBtn = document.getElementById('signup-event-btn');
@@ -478,7 +495,7 @@
                         return;
                     }
 
-                    // Met à jour en ajoutant l'ID utilisateur
+                    // Met à jour en ajoutant l'ID utilisateur (Syntaxe compat v9)
                     transaction.update(eventRef, { signups: firebase.firestore.FieldValue.arrayUnion(currentUserId) });
                 });
 
@@ -567,9 +584,8 @@
 
             geocoder = L.Control.Geocoder.nominatim();
 
-            // Gestion du clic pour créer un événement (maintenant conditionnel)
+            // Gestion du clic pour créer un événement (conditionnel)
             map.on('click', (e) => {
-                // ** LOGIQUE MODIFIÉE ICI **
                 if (isCreationMode) {
                     if (!currentUserId || isGuestUser) {
                         showNotification("Veuillez vous connecter pour créer un événement.", true);
@@ -617,7 +633,6 @@
                         }
                     };
                 }
-                // Si isCreationMode est false, le clic n'a pas d'effet (il reste juste un clic normal sur la carte)
             });
         }
 
@@ -831,18 +846,21 @@
                     isGuestUser = user.isAnonymous;
 
                     if (isGuestUser) {
-                        userIdDisplay.textContent = 'Invité';
+                        userStatusText.textContent = 'Invité';
+                        userIdFull.textContent = currentUserId;
                         createEventBtn.style.display = 'none'; 
                         authButton.style.display = 'block'; 
                         logoutButton.style.display = 'none';
                     } else {
-                        userIdDisplay.textContent = `ID: ${currentUserId.substring(0, 4)}...`;
+                        userStatusText.textContent = 'Connecté';
+                        userIdFull.textContent = currentUserId; // Affichage de l'ID complet (obligatoire pour les apps multi-utilisateurs)
                         createEventBtn.style.display = 'block';
                         authButton.style.display = 'none';
                         logoutButton.style.display = 'block';
                     }
-                    userIdDisplay.style.display = 'block';
+                    userIdDisplay.style.display = 'flex';
                     showEventsBtn.style.display = 'block';
+                    closeModal(authModal);
                     
                     listenToEvents();
 
@@ -862,7 +880,41 @@
                 }
             });
 
-            // 4. Configuration des écouteurs de l'interface utilisateur
+            // 4. Initialisation et rendu de FirebaseUI pour les connexions standard
+            try {
+                // Assurez-vous que l'UI est initialisée une seule fois
+                if (!ui) {
+                    ui = new firebaseui.auth.AuthUI(auth);
+                }
+
+                const uiConfig = {
+                    signInFlow: 'popup',
+                    signInSuccessUrl: '#', // Empêche le rechargement de la page
+                    signInOptions: [
+                        firebase.auth.EmailAuthProvider.PROVIDER_ID,
+                        firebase.auth.GoogleAuthProvider.PROVIDER_ID,
+                    ],
+                    callbacks: {
+                        signInSuccessWithAuthResult: function(authResult, redirectUrl) {
+                            // Fermer la modale après une connexion réussie
+                            closeModal(authModal);
+                            return false; // Empêche la redirection
+                        },
+                    },
+                    tosUrl: 'https://policies.google.com/terms', // Lien de remplacement
+                    privacyPolicyUrl: 'https://policies.google.com/privacy' // Lien de remplacement
+                };
+
+                // Démarrer Firebase UI sur le conteneur
+                // On peut le redémarrer si le conteneur a été vidé/caché
+                ui.start('#firebaseui-auth-container', uiConfig);
+                
+            } catch (e) {
+                console.error("Erreur lors de l'initialisation de FirebaseUI:", e);
+                showNotification("Erreur de l'interface de connexion.", true);
+            }
+
+            // 5. Configuration des écouteurs de l'interface utilisateur
             
             // Fermeture des modales
             document.querySelectorAll('.close-btn').forEach(btn => {
@@ -891,7 +943,8 @@
             authButton.onclick = () => authModal.style.display = 'flex';
             guestLoginBtn.onclick = () => {
                 auth.signInAnonymously().then(() => {
-                    closeModal(authModal);
+                    showNotification("Connecté en tant qu'invité.");
+                    // La modale sera fermée par l'écouteur onAuthStateChanged
                 }).catch(error => {
                     showNotification("Erreur de connexion anonyme.", true);
                     console.error("Erreur de connexion anonyme :", error);
@@ -899,7 +952,7 @@
             };
             logoutButton.onclick = () => auth.signOut();
             
-            // NOUVEL ÉCOUTEUR POUR LE BOUTON CRÉER
+            // ÉCOUTEUR POUR LE BOUTON CRÉER
             createEventBtn.onclick = () => {
                 if (!currentUserId || isGuestUser) {
                     showNotification("Veuillez vous connecter pour créer un événement.", true);
