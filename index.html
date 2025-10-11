@@ -3,9 +3,22 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Carte des événements</title>
+    <title>Carte des événements Airsoft</title>
+    
+    <!-- Chargement de Tailwind CSS pour les classes utilitaires -->
     <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Intégration de Leaflet et OpenStreetMap -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    
+    <!-- Leaflet Control Geocoder pour la recherche d'adresse -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css" />
+    <script src="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.js"></script>
+
+    <!-- CSS PERSONNALISÉ INTÉGRÉ -->
     <style>
+        /* Styles généraux et reset */
         body, html {
             height: 100%;
             margin: 0;
@@ -16,7 +29,112 @@
         #map {
             height: 100%;
             width: 100%;
+            z-index: 1; 
+            cursor: default; /* Curseur par défaut en mode normal */
         }
+        /* Style des marqueurs Leaflet */
+        .leaflet-marker-icon.event-marker {
+            filter: hue-rotate(330deg) saturate(1.5);
+        }
+
+        /* ---------------- HUD FLOTTANT ---------------- */
+        .floating-hud {
+            position: fixed;
+            top: 16px; 
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 50;
+            /* Effet flottant */
+            background-color: rgba(31, 41, 55, 0.9); /* Gris foncé semi-transparent */
+            backdrop-filter: blur(8px); 
+            padding: 10px 20px;
+            border-radius: 9999px; /* Forme de pilule */
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+            display: flex;
+            align-items: center;
+            gap: 12px; 
+        }
+
+        /* Styles des Boutons */
+        .btn-base {
+            padding: 8px 16px;
+            border-radius: 9999px;
+            text-align: center;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            white-space: nowrap;
+            border: 2px solid transparent;
+        }
+        .btn-primary {
+            background-color: #dc2626; /* red-600 */
+            color: white;
+            border-color: #b91c1c;
+        }
+        .btn-primary:hover {
+            background-color: #b91c1c; /* red-700 */
+            transform: translateY(-1px) scale(1.02);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.4);
+        }
+        /* Style spécifique pour le mode création activé */
+        .btn-creation-active {
+            background-color: #b91c1c; /* red-700 */
+            border-color: #fca5a5; /* red-300 light border */
+            box-shadow: 0 0 15px rgba(252, 165, 165, 0.7); /* Glow effect */
+        }
+
+        .btn-secondary {
+            background-color: #4b5563; /* gray-600 */
+            color: white;
+            border-color: #374151;
+        }
+        .btn-secondary:hover {
+            background-color: #374151; /* gray-700 */
+            transform: translateY(-1px) scale(1.02);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.4);
+        }
+
+        /* Pastille d'ID utilisateur */
+        .user-id-pill {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 50;
+            background-color: rgba(31, 41, 55, 0.8);
+            color: #fca5a5; /* Red light for visibility */
+            padding: 8px 12px;
+            border-radius: 9999px;
+            font-size: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            transition: opacity 0.3s;
+        }
+
+        /* Notification (Toast) */
+        .notification {
+            display: none;
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background-color: #10b981; 
+            color: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            z-index: 2000;
+            opacity: 0;
+            transform: translateX(100%);
+            transition: transform 0.3s ease-out, opacity 0.3s ease-out;
+        }
+        .notification.error {
+            background-color: #f44336;
+        }
+        .notification.show {
+            opacity: 1;
+            transform: translateX(0);
+        }
+
+        /* ---------------- MODALES ---------------- */
         .modal {
             display: none;
             position: fixed;
@@ -37,923 +155,821 @@
             border-radius: 12px;
             box-shadow: 0 4px 12px rgba(0,0,0,0.15);
             max-width: 90%;
-            width: 400px;
-            animation: fadeIn 0.3s ease-out;
-            border: 2px solid #e2e8f0;
+            width: 500px;
+            max-height: 90%;
+            overflow-y: auto;
+            animation: slideIn 0.3s ease-out;
         }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: scale(0.95); }
-            to { opacity: 1; transform: scale(1); }
+        @keyframes slideIn {
+            from { transform: translateY(-50px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .modal-content.auth {
+            max-width: 400px;
+        }
+        .close-btn {
+            color: #aaa;
+            float: right;
+            font-size: 28px;
+            font-weight: bold;
+        }
+        .close-btn:hover,
+        .close-btn:focus {
+            color: black;
+            text-decoration: none;
+            cursor: pointer;
         }
         .form-input {
             width: 100%;
             padding: 10px;
-            margin-bottom: 12px;
+            border: 1px solid #d1d5db;
             border-radius: 8px;
-            border: 1px solid #cbd5e0;
-            transition: border-color 0.2s;
         }
-        .form-input:focus {
-            outline: none;
-            border-color: #6366f1;
-            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
-        }
-        .btn-primary {
-            background-color: #6366f1;
-            color: white;
-            padding: 12px 24px;
-            border-radius: 8px;
-            cursor: pointer;
-            transition: background-color 0.2s;
-        }
-        .btn-primary:hover {
-            background-color: #4f46e5;
-        }
-        .btn-secondary {
-            background-color: #e2e8f0;
-            color: #4a5568;
-            padding: 12px 24px;
-            border-radius: 8px;
-            cursor: pointer;
-            transition: background-color 0.2s;
-        }
-        .btn-secondary:hover {
-            background-color: #cbd5e0;
-        }
-        .btn-google {
-            background-color: #db4437;
-            color: white;
-            padding: 12px 24px;
-            border-radius: 8px;
-            cursor: pointer;
-            transition: background-color 0.2s;
-        }
-        .btn-google:hover {
-            background-color: #c23321;
-        }
-        .event-box {
-            position: absolute;
-            background-color: white;
-            border-radius: 8px;
-            padding: 16px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-            max-width: 250px;
-            min-width: 180px;
-            z-index: 999;
-            transform: translate(-50%, -100%);
-            border: 1px solid #e2e8f0;
+
+        /* ---------------- PANNEAU LATÉRAL ---------------- */
+        .event-list-panel {
             display: none;
-        }
-        .event-box::after {
-            content: '';
-            position: absolute;
-            bottom: -10px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 0;
-            height: 0;
-            border-left: 10px solid transparent;
-            border-right: 10px solid transparent;
-            border-top: 10px solid white;
-        }
-        .alert-box {
             position: fixed;
-            top: 20px;
-            right: 20px;
-            background-color: #fefcbf;
-            border: 1px solid #fbd38d;
-            border-radius: 8px;
-            padding: 16px;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-            z-index: 1001;
-            display: none;
-            animation: slideIn 0.5s ease-out;
-        }
-        @keyframes slideIn {
-            from { right: -300px; opacity: 0; }
-            to { right: 20px; opacity: 1; }
-        }
-        .user-id-box {
-            position: fixed;
-            bottom: 10px;
-            left: 10px;
-            background-color: #f7fafc;
-            border: 1px solid #e2e8f0;
-            padding: 8px;
-            border-radius: 8px;
-            font-size: 12px;
-            color: #4a5568;
-            z-index: 1000;
-        }
-        .app-controls {
-            position: fixed;
-            top: 10px;
-            right: 10px;
-            z-index: 1000;
-        }
-        .app-controls button {
-            background-color: white;
-            border-radius: 8px;
-            padding: 8px 16px;
-            border: 1px solid #cbd5e0;
-            cursor: pointer;
-            transition: background-color 0.2s;
-        }
-        .app-controls button:hover {
-            background-color: #f7fafc;
-        }
-        /* Style for event list button */
-        #show-events-btn {
-            position: fixed;
-            top: 10px;
-            left: 10px;
-            z-index: 1000;
-            background-color: white;
-            border-radius: 8px;
-            padding: 8px 16px;
-            border: 1px solid #cbd5e0;
-            cursor: pointer;
-            transition: background-color 0.2s;
-        }
-        #show-events-btn:hover {
-            background-color: #f7fafc;
-        }
-        /* Style for event list panel */
-        #event-list-panel {
-            position: fixed;
-            top: 60px;
-            left: 10px;
-            z-index: 1000;
-            background-color: white;
-            border-radius: 8px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            top: 0;
+            left: 0;
             width: 300px;
-            max-height: calc(100vh - 80px);
+            height: 100%;
+            background-color: white;
+            box-shadow: 2px 0 5px rgba(0,0,0,0.1);
+            z-index: 900;
+            padding: 20px;
             overflow-y: auto;
-            display: none;
-            animation: slideInLeft 0.3s ease-out;
-            border: 2px solid #e2e8f0;
-        }
-        @keyframes slideInLeft {
-            from { transform: translateX(-100%); opacity: 0; }
-            to { transform: translateX(0); opacity: 1; }
+            transition: transform 0.3s ease-in-out;
         }
         .event-list-item {
-            padding: 12px 16px;
+            padding: 12px;
+            border-bottom: 1px solid #eee;
             cursor: pointer;
-            border-bottom: 1px solid #e2e8f0;
             transition: background-color 0.2s;
         }
         .event-list-item:hover {
-            background-color: #f7fafc;
+            background-color: #f9f9f9;
         }
-        .event-list-item:last-child {
-            border-bottom: none;
-        }
-        #hover-event-box {
-            position: absolute;
-            z-index: 100;
-            pointer-events: none;
-            display: none;
-            transform: translate(-50%, -110%);
-        }
-        #hover-event-box img {
-            width: 200px;
-            height: 100px;
-            object-fit: cover;
-            border-radius: 8px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
-        }
-        #hover-event-box p {
+        .hover-box {
             background-color: white;
             padding: 8px;
             border-radius: 8px;
-            text-align: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            max-width: 250px;
+        }
+        .hover-box h3 {
             font-weight: bold;
-            margin-top: 5px;
-            white-space: nowrap;
+            margin: 0 0 4px;
         }
-        .event-photo-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-            gap: 8px;
-        }
-        .event-photo-grid img {
+        .hover-box img {
             width: 100%;
-            height: 100px;
-            object-fit: cover;
-            border-radius: 8px;
+            border-radius: 6px;
         }
-        .loading-message {
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background-color: rgba(255, 255, 255, 0.9);
-            padding: 20px 40px;
-            border-radius: 12px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-            z-index: 1000;
-            text-align: center;
-            font-size: 1.25rem;
-            font-weight: bold;
+        .details-content img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 8px;
+            margin-top: 10px;
         }
     </style>
 </head>
 <body class="bg-gray-100">
 
-    <!-- Boutons de contrôle de l'application -->
-    <div class="app-controls flex items-center space-x-2" style="display: none;">
-        <button id="auth-button" class="btn-primary" style="display:none;">Connexion</button>
-        <button id="logout-button" class="btn-secondary" style="display:none;">Déconnexion</button>
+    <div id="map"></div>
+
+    <!-- HUD FLOTTANT (Centre supérieur) -->
+    <div class="floating-hud">
+        <button id="auth-button" class="btn-primary btn-base">Connexion</button>
+        <button id="logout-button" class="btn-secondary btn-base" style="display:none;">Déconnexion</button>
+        <button id="create-event-btn" class="btn-primary btn-base" style="display:none;">Créer</button>
+        <button id="show-events-btn" class="btn-secondary btn-base">Événements</button>
     </div>
 
-    <!-- Bouton pour afficher la liste des événements -->
-    <button id="show-events-btn" style="display:none;">Afficher les événements</button>
-
-    <!-- Panneau de la liste des événements -->
-    <div id="event-list-panel">
-        <h3 class="p-4 text-lg font-bold">Liste des événements</h3>
-        
-        <!-- Section de filtrage -->
-        <div class="p-4 border-b border-gray-200">
-            <h4 class="text-base font-semibold mb-2">Filtrer par localisation</h4>
-            <div class="flex flex-col space-y-2">
-                <input type="text" id="location-filter-input" placeholder="Entrez une ville ou une adresse" class="form-input">
-                <button id="filter-by-address-btn" class="btn-primary">Filtrer par adresse</button>
-                <button id="filter-by-my-location-btn" class="btn-secondary">Filtrer par ma position</button>
-            </div>
-            <p id="filter-status" class="mt-2 text-sm text-gray-500"></p>
-        </div>
-
-        <ul id="events-list" class="list-none p-0 m-0">
-            <!-- Les événements seront insérés ici par JavaScript -->
-        </ul>
-    </div>
-
-    <!-- Conteneur de la carte Google Maps -->
-    <div id="map" style="display: none;"></div>
+    <!-- Affichage de l'ID utilisateur/statut (en bas à droite) -->
+    <div id="user-id-display" class="user-id-pill" style="display:none;"></div>
     
-    <!-- Message de chargement de la carte -->
-    <div id="map-loading" class="loading-message">
-        Chargement de la carte...
-    </div>
-    
-    <!-- Hover box for event banner -->
-    <div id="hover-event-box">
-        <img id="hover-banner-image" src="" alt="Event Banner">
-        <p id="hover-event-title"></p>
-    </div>
+    <div id="notification" class="notification"></div>
 
-    <!-- Boîte de dialogue pour la connexion / inscription -->
-    <div id="auth-modal" class="modal" style="display: flex;">
-        <div class="modal-content text-center">
-            <h2 class="text-2xl font-bold mb-4">Connexion ou Inscription</h2>
-            <form id="auth-form" class="space-y-4">
-                <div>
-                    <input type="email" id="auth-email" class="form-input" placeholder="Email" required>
-                </div>
-                <div>
-                    <input type="password" id="auth-password" class="form-input" placeholder="Mot de passe" required>
-                </div>
-                <div class="flex justify-between space-x-2">
-                    <button type="submit" id="auth-submit-btn" class="btn-primary flex-1">Se connecter</button>
-                    <button type="button" id="auth-register-btn" class="btn-secondary flex-1">S'inscrire</button>
-                </div>
-            </form>
-            <div class="my-4 text-gray-500">- OU -</div>
-            <button id="google-auth-btn" class="btn-google w-full flex items-center justify-center">
-                <svg class="w-5 h-5 mr-2" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path d="M24 9.5c3.54 0 6.78 1.22 9.22 3.65l6.09-6.09C34.01 2.5 29.21 0 24 0 14.58 0 6.45 5.56 2.5 13.5l7.98 6.18C12.44 14.32 17.06 9.5 24 9.5z" fill="#ea4335"/><path d="M46.7 24.5c0-1.57-.15-3.04-.41-4.43H24v8.83h12.5c-.88 4.09-3.9 7.42-7.55 9.68l6.18 4.79c3.78-2.92 6.54-7.46 7.6-12.87z" fill="#4285f4"/><path d="M9.98 29.8c-1.33-4.08-1.33-8.88 0-12.96L2 10.65C.7 14.88 0 19.38 0 24s.7 9.12 2 13.35l7.98-6.18z" fill="#fbbc05"/><path d="M24 48c6.48 0 11.97-2.14 15.96-5.83l-6.18-4.79c-3.5 2.26-6.52 5.59-7.55 9.68H24v-.06z" fill="#34a853"/></svg>
-                Connexion avec Google
-            </button>
-            <!-- Bouton pour le mode invité -->
-            <button id="guest-auth-btn" class="btn-secondary w-full mt-4">Continuer en tant qu'invité</button>
-            <p id="auth-error" class="mt-4 text-sm text-red-500"></p>
+    <!-- MODALE DE CONNEXION -->
+    <div id="auth-modal" class="modal">
+        <div class="modal-content auth">
+            <span class="close-btn">&times;</span>
+            <h2 class="text-xl font-bold mb-4">Connexion</h2>
+            <div id="firebaseui-auth-container"></div>
+            <p class="text-center mt-4">ou</p>
+            <button id="guest-login-btn" class="btn-secondary btn-base w-full mt-4">Continuer en tant qu'invité</button>
         </div>
     </div>
 
-    <!-- Boîte de dialogue pour créer un événement -->
-    <div id="event-modal" class="modal">
+    <!-- MODALE DE CRÉATION D'ÉVÉNEMENT -->
+    <div id="create-event-modal" class="modal">
         <div class="modal-content">
-            <h2 class="text-2xl font-bold mb-4">Créer un événement</h2>
-            <form id="event-form" class="space-y-4">
-                <div>
-                    <label for="event-title" class="block text-sm font-medium text-gray-700">Titre de l'événement</label>
-                    <input type="text" id="event-title" class="form-input" required>
-                </div>
-                <div>
-                    <label for="event-banner" class="block text-sm font-medium text-gray-700">URL de la bannière</label>
-                    <input type="url" id="event-banner" class="form-input" placeholder="https://example.com/banner.jpg" required>
-                </div>
-                <div>
-                    <label for="event-photos" class="block text-sm font-medium text-gray-700">URL des photos (séparées par une virgule)</label>
-                    <textarea id="event-photos" class="form-input" rows="2" placeholder="https://example.com/photo1.jpg, https://example.com/photo2.jpg"></textarea>
-                </div>
-                <div>
-                    <label for="event-date" class="block text-sm font-medium text-gray-700">Date</label>
-                    <input type="date" id="event-date" class="form-input" required>
-                </div>
-                <div>
-                    <label for="event-time" class="block text-sm font-medium text-gray-700">Heure</label>
-                    <input type="time" id="event-time" class="form-input" required>
-                </div>
-                <div>
-                    <label for="event-rules" class="block text-sm font-medium text-gray-700">Règlement</label>
-                    <textarea id="event-rules" class="form-input" rows="3" required></textarea>
-                </div>
-                <div>
-                    <label for="event-price" class="block text-sm font-medium text-gray-700">Prix</label>
-                    <input type="number" id="event-price" class="form-input" required>
-                </div>
-                <div>
-                    <label for="event-players" class="block text-sm font-medium text-gray-700">Nombre de joueurs</label>
-                    <input type="number" id="event-players" class="form-input" required>
-                </div>
-                <div class="flex justify-end space-x-2">
-                    <button type="button" id="cancel-event-btn" class="btn-secondary">Annuler</button>
-                    <button type="submit" class="btn-primary">Créer</button>
-                </div>
+            <span class="close-btn">&times;</span>
+            <h2 class="text-xl font-bold mb-4">Créer un événement</h2>
+            <form id="create-event-form" class="space-y-4">
+                <div><label for="event-title" class="block font-medium">Titre</label><input type="text" id="event-title" required class="form-input"></div>
+                <div><label for="event-date" class="block font-medium">Date</label><input type="date" id="event-date" required class="form-input"></div>
+                <div><label for="event-time" class="block font-medium">Heure</label><input type="time" id="event-time" required class="form-input"></div>
+                <div><label for="event-price" class="block font-medium">Prix (€)</label><input type="number" id="event-price" required class="form-input"></div>
+                <div><label for="event-players" class="block font-medium">Joueurs Max</label><input type="number" id="event-players" required class="form-input"></div>
+                <div><label for="event-rules" class="block font-medium">Règlement</label><textarea id="event-rules" required class="form-input"></textarea></div>
+                <div><label for="event-banner-url" class="block font-medium">URL Bannière</label><input type="url" id="event-banner-url" required class="form-input"></div>
+                <div><label for="event-photo-urls" class="block font-medium">URLs Photos (virgule)</label><input type="text" id="event-photo-urls" class="form-input"></div>
+                <button type="submit" class="btn-primary btn-base w-full">Créer l'événement</button>
             </form>
         </div>
     </div>
-    
-    <!-- Boîte de dialogue pour les détails de l'événement (au clic sur le marqueur) -->
+
+    <!-- MODALE DE DÉTAILS D'ÉVÉNEMENT -->
     <div id="event-details-modal" class="modal">
         <div class="modal-content">
-            <h2 id="details-title" class="text-2xl font-bold mb-2"></h2>
-            <img id="details-banner" class="w-full h-32 object-cover rounded-md mb-4" src="" alt="Event Banner">
-            <p class="mb-2"><strong class="font-semibold">Date:</strong> <span id="details-date"></span></p>
-            <p class="mb-2"><strong class="font-semibold">Heure:</strong> <span id="details-time"></span></p>
-            <p class="mb-2"><strong class="font-semibold">Règlement:</strong> <span id="details-rules"></span></p>
-            <p class="mb-2"><strong class="font-semibold">Prix:</strong> <span id="details-price"></span></p>
-            <p class="mb-2"><strong class="font-semibold">Joueurs:</strong> <span id="details-players"></span></p>
-            <p class="mb-4"><strong class="font-semibold">Inscrits:</strong> <span id="details-signups"></span></p>
-            <h3 class="text-xl font-bold mb-2">Photos</h3>
-            <div id="details-photos" class="event-photo-grid mb-4"></div>
-            <div class="flex justify-end space-x-2">
-                <button id="signup-event-btn" class="btn-primary">S'inscrire</button>
-                <button id="cancel-details-btn" class="btn-secondary">Fermer</button>
+            <span class="close-btn">&times;</span>
+            <h2 id="details-title" class="text-2xl font-bold mb-4"></h2>
+            <div id="details-banner-container" class="mb-4 rounded-lg overflow-hidden">
+                <img id="details-banner" src="" alt="Bannière de l'événement" class="w-full">
+            </div>
+            <div class="details-content space-y-4 text-gray-700">
+                <p><strong>Date:</strong> <span id="details-date"></span></p>
+                <p><strong>Heure:</strong> <span id="details-time"></span></p>
+                <p><strong>Prix:</strong> <span id="details-price"></span></p>
+                <p><strong>Participants:</strong> <span id="details-signups-count"></span> / <span id="details-players"></span></p>
+                <p><strong>Règlement:</strong> <span id="details-rules" class="block whitespace-pre-wrap"></span></p>
+                <div id="details-photos-container" class="grid grid-cols-2 gap-2 mt-4"></div>
+                <button id="signup-event-btn" class="btn-primary btn-base w-full mt-4"></button>
             </div>
         </div>
     </div>
 
-    <!-- Boîte d'alerte personnalisée -->
-    <div id="custom-alert" class="alert-box">
-        <p id="alert-message"></p>
+    <!-- PANNEAU DE LISTE D'ÉVÉNEMENTS (latéral gauche) -->
+    <div id="event-list-panel" class="event-list-panel">
+        <h2 class="text-xl font-bold mb-4">Événements à proximité</h2>
+        <input type="text" id="address-filter-input" placeholder="Saisir une adresse" class="form-input mb-2">
+        <div class="flex space-x-2">
+            <button id="filter-by-address-btn" class="btn-secondary btn-base flex-1">Filtrer par adresse</button>
+            <button id="get-my-location-btn" class="btn-secondary btn-base flex-1">Ma position</button>
+        </div>
+        <input type="text" id="title-filter-input" placeholder="Rechercher par titre" class="form-input mt-4 mb-2">
+        <div class="flex space-x-2">
+            <button id="filter-by-title-btn" class="btn-secondary btn-base flex-1">Rechercher</button>
+            <button id="reset-filter-btn" class="btn-secondary btn-base flex-1">Réinitialiser</button>
+        </div>
+        <ul id="events-list" class="mt-4 space-y-1"></ul>
     </div>
-    
-    <!-- Affiche l'ID de l'utilisateur pour le débogage et la collaboration -->
-    <div id="user-id-display" class="user-id-box" style="display: none;">ID Utilisateur: Chargement...</div>
 
-    <!-- Scripts Firebase et Google Maps -->
-    <script type="module">
-        import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, doc, setDoc, onSnapshot, updateDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-        
-        setLogLevel('debug');
-        
-        // Global variables
-        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : null);
+    <!-- Chargement des librairies Firebase -->
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore-compat.js"></script>
+    <script src="https://cdn.firebase.com/libs/firebaseui/3.5.2/firebaseui.js"></script>
+    <link type="text/css" rel="stylesheet" href="https://cdn.firebase.com/libs/firebaseui/3.5.2/firebaseui.css" />
+
+    <!-- LOGIQUE JAVASCRIPT INTÉGRÉE -->
+    <script>
+        // Variables globales fournies par l'environnement
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : '';
 
-        let app;
-        let db;
-        let auth;
-
-        try {
-            app = getApp(appId);
-        } catch (e) {
-            console.log(`Initialising Firebase app with ID ${appId}`);
-            if (firebaseConfig) {
-                app = initializeApp(firebaseConfig, appId);
-            } else {
-                console.error("Error: Firebase config is not available.");
-            }
-        }
-        
-        db = getFirestore(app);
-        auth = getAuth(app);
-        
-        // Application global variables
-        let map;
-        let infoWindow;
-        let eventModal = document.getElementById('event-modal');
-        let detailsModal = document.getElementById('event-details-modal');
-        let authModal = document.getElementById('auth-modal');
-        let userIdDisplay = document.getElementById('user-id-display');
-        let logoutButton = document.getElementById('logout-button');
-        let authButton = document.getElementById('auth-button');
+        // Variables de l'application
+        let app, auth, db;
+        let map; // Leaflet map object
+        let geocoder; // Leaflet geocoder object
+        let markers = {};
+        let events = {};
         let currentUserId = null;
         let isGuestUser = false;
-        let markers = []; 
-        let events = {}; 
-        let hoverEventBox = document.getElementById('hover-event-box');
-        let hoverTimeout;
+        let unsubscribe = null;
+        let isPanelVisible = false;
+        let isCreationMode = false; // NOUVELLE VARIABLE : État du mode création
+
+        // Références aux éléments du DOM
         const mapElement = document.getElementById('map');
-        const appControls = document.querySelector('.app-controls');
+        const createEventBtn = document.getElementById('create-event-btn');
         const showEventsBtn = document.getElementById('show-events-btn');
         const eventListPanel = document.getElementById('event-list-panel');
         const eventsList = document.getElementById('events-list');
-        const locationFilterInput = document.getElementById('location-filter-input');
+        const authModal = document.getElementById('auth-modal');
+        const createEventModal = document.getElementById('create-event-modal');
+        const eventDetailsModal = document.getElementById('event-details-modal');
+        const authButton = document.getElementById('auth-button');
+        const logoutButton = document.getElementById('logout-button');
+        const userIdDisplay = document.getElementById('user-id-display');
+        const guestLoginBtn = document.getElementById('guest-login-btn');
+        const createEventForm = document.getElementById('create-event-form');
+        const signupEventBtn = document.getElementById('signup-event-btn');
+        const notification = document.getElementById('notification');
+        const addressFilterInput = document.getElementById('address-filter-input');
         const filterByAddressBtn = document.getElementById('filter-by-address-btn');
-        const filterByMyLocationBtn = document.getElementById('filter-by-my-location-btn');
-        const filterStatus = document.getElementById('filter-status');
-        let isPanelVisible = false;
-        let unsubscribe = null;
-        let isMapsScriptLoaded = false;
-        const mapLoadingElement = document.getElementById('map-loading');
+        const getMyLocationBtn = document.getElementById('get-my-location-btn');
+        const titleFilterInput = document.getElementById('title-filter-input');
+        const filterByTitleBtn = document.getElementById('filter-by-title-btn');
+        const resetFilterBtn = document.getElementById('reset-filter-btn');
 
+        // -------------------------------------------------------------------
+        // UTILITY FUNCTIONS (FONCTIONS UTILITAIRES)
+        // -------------------------------------------------------------------
 
-        // Function to show the event creation dialog
-        function showEventModal(location) {
-            eventModal.style.display = 'flex';
-            document.getElementById('event-form').dataset.location = JSON.stringify(location);
+        /**
+         * Affiche une notification toast.
+         * @param {string} message - Message à afficher.
+         * @param {boolean} isError - Vrai si c'est une erreur.
+         */
+        function showNotification(message, isError = false) {
+            notification.classList.remove('success', 'error', 'show');
+            
+            notification.textContent = message;
+            notification.classList.add(isError ? 'error' : 'success');
+            
+            notification.style.display = 'block';
+            setTimeout(() => {
+                notification.classList.add('show');
+            }, 10); 
+
+            setTimeout(() => {
+                notification.classList.remove('show');
+                setTimeout(() => {
+                    notification.style.display = 'none';
+                }, 300); 
+            }, 5000);
         }
 
-        // Google Maps initialization
-        window.initMap = function() {
-            if (isMapsScriptLoaded) return;
-            mapLoadingElement.style.display = 'none';
-            mapElement.style.display = 'block';
-            console.log("Map initialized.");
-            map = new google.maps.Map(mapElement, {
-                center: { lat: 48.8566, lng: 2.3522 },
-                zoom: 10,
-                mapTypeControl: false,
-                streetViewControl: false,
-                fullscreenControl: false
-            });
-            infoWindow = new google.maps.InfoWindow();
-
-            // Handle map click to create an event
-            map.addListener("click", (mapsMouseEvent) => {
-                if (currentUserId && !isGuestUser) {
-                    showEventModal(mapsMouseEvent.latLng.toJSON());
-                } else {
-                    showAlert("Veuillez vous connecter pour créer un événement.");
-                }
-            });
-            isMapsScriptLoaded = true;
+        /**
+         * Ferme une modale donnée.
+         * @param {HTMLElement} modalElement - L'élément DOM de la modale.
+         */
+        function closeModal(modalElement) {
+            modalElement.style.display = 'none';
         }
 
-        // Haversine distance function (in km)
-        function haversineDistance(coords1, coords2) {
-            const toRad = (x) => x * Math.PI / 180;
-            const R = 6371; // Earth's radius in km
-            const dLat = toRad(coords2.lat - coords1.lat);
-            const dLon = toRad(coords2.lng - coords1.lng);
-            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                      Math.cos(toRad(coords1.lat)) * Math.cos(toRad(coords2.lat)) *
-                      Math.sin(dLon / 2) * Math.sin(dLon / 2);
-            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-            return R * c;
-        }
+        // -------------------------------------------------------------------
+        // FIREBASE & FIRESTORE LOGIC (LOGIQUE FIRESTORE)
+        // -------------------------------------------------------------------
 
-        // Update the event list displayed in the panel
-        function updateEventList(filterLocation = null, radiusKm = 50) {
-            eventsList.innerHTML = '';
-            let filteredEvents = Object.values(events);
-
-            if (filterLocation) {
-                filteredEvents = Object.values(events).filter(eventData => {
-                    const eventLocation = eventData.location;
-                    const distance = haversineDistance(filterLocation, eventLocation);
-                    return distance <= radiusKm;
-                });
-                if (filteredEvents.length === 0) {
-                    filterStatus.textContent = 'Aucun événement trouvé dans ce rayon.';
-                } else {
-                    filterStatus.textContent = `${filteredEvents.length} événements trouvés.`;
-                }
-            } else {
-                filterStatus.textContent = '';
+        /**
+         * Met en place l'écoute en temps réel des événements Firestore.
+         */
+        function listenToEvents() {
+            if (unsubscribe) {
+                unsubscribe();
             }
+            const eventsRef = db.collection(`artifacts/${appId}/public/data/events`);
+            // NOTE: L'orderBy est omis pour éviter les erreurs d'index. Le tri sera fait côté client.
+            unsubscribe = eventsRef.onSnapshot(snapshot => {
+                snapshot.docChanges().forEach(change => {
+                    const eventData = { id: change.doc.id, ...change.doc.data() };
+                    events[eventData.id] = eventData;
+                    if (change.type === 'added' || change.type === 'modified') {
+                        addOrUpdateMarker(eventData);
+                    } else if (change.type === 'removed') {
+                        removeMarker(eventData.id);
+                        if (events[eventData.id]) {
+                            delete events[eventData.id];
+                        }
+                    }
+                });
+                updateEventList(Object.values(events));
+            }, error => {
+                console.error("Erreur lors de la récupération des événements en temps réel : ", error);
+                showNotification("Erreur de connexion à la base de données (Permissions ou réseau).", true);
+            });
+        }
 
-            if (filteredEvents.length === 0) {
-                eventsList.innerHTML = '<li class="p-4 text-gray-500">Aucun événement trouvé.</li>';
+        /**
+         * Crée un nouvel événement dans Firestore.
+         * @param {object} eventData - Les données de l'événement.
+         */
+        async function createEvent(eventData) {
+            try {
+                const eventsRef = db.collection(`artifacts/${appId}/public/data/events`);
+                await eventsRef.add(eventData);
+                showNotification("Événement créé avec succès !");
+                return true;
+            } catch (error) {
+                console.error("Erreur lors de la création de l'événement :", error);
+                showNotification("Erreur lors de la création de l'événement.", true);
+                return false;
+            }
+        }
+
+        /**
+         * Inscrit l'utilisateur actuel à un événement.
+         * @param {string} eventId - ID de l'événement.
+         */
+        async function signupForEvent(eventId) {
+            if (!currentUserId || isGuestUser) {
+                showNotification("Veuillez vous connecter pour vous inscrire.", true);
                 return;
             }
-            filteredEvents.forEach(eventData => {
+            try {
+                const eventRef = db.collection(`artifacts/${appId}/public/data/events`).doc(eventId);
+                
+                // Transaction pour éviter les conditions de concurrence
+                await db.runTransaction(async (transaction) => {
+                    const currentDoc = await transaction.get(eventRef);
+                    if (!currentDoc.exists) throw "Le document n'existe plus";
+                    
+                    const currentSignups = currentDoc.data().signups || [];
+                    if (currentSignups.includes(currentUserId)) {
+                        showNotification("Vous êtes déjà inscrit à cet événement.", true);
+                        return;
+                    }
+                    if (currentSignups.length >= currentDoc.data().players) {
+                        showNotification("L'événement est complet !", true);
+                        return;
+                    }
+
+                    // Met à jour en ajoutant l'ID utilisateur
+                    transaction.update(eventRef, { signups: firebase.firestore.FieldValue.arrayUnion(currentUserId) });
+                });
+
+                showNotification("Vous vous êtes inscrit avec succès !");
+
+            } catch (error) {
+                // Le message "Vous êtes déjà inscrit..." est géré dans la transaction.
+                if (typeof error === 'string' && error.includes("Vous êtes déjà inscrit")) return;
+                console.error("Erreur lors de l'inscription à l'événement :", error);
+                showNotification("Erreur lors de l'inscription à l'événement.", true);
+            }
+        }
+
+
+        // -------------------------------------------------------------------
+        // LEAFLET MAP & MARKER LOGIC (LOGIQUE CARTE)
+        // -------------------------------------------------------------------
+
+        // Icône personnalisée Leaflet pour les événements Airsoft
+        const airsoftIcon = L.divIcon({
+            className: 'custom-div-icon',
+            html: '<div style="background-color: #dc2626; width: 15px; height: 15px; border-radius: 50%; border: 3px solid #b91c1c; box-shadow: 0 0 5px rgba(0,0,0,0.5);"></div>',
+            iconSize: [24, 24],
+            iconAnchor: [12, 12]
+        });
+
+        /**
+         * Ajoute ou met à jour un marqueur sur la carte.
+         * @param {object} eventData - Les données de l'événement.
+         */
+        function addOrUpdateMarker(eventData) {
+            const latLng = [eventData.location.lat, eventData.location.lng];
+
+            const popupContent = `
+                <div class="hover-box">
+                    <h3 class="text-lg">${eventData.title}</h3>
+                    ${eventData.bannerUrl ? `<img src="${eventData.bannerUrl}" onerror="this.onerror=null;this.src='https://placehold.co/250x150/500/fff?text=Image';" alt="Bannière de l'événement" class="w-full">` : ''}
+                </div>
+            `;
+
+            if (markers[eventData.id]) {
+                markers[eventData.id].setLatLng(latLng).bindPopup(popupContent);
+            } else {
+                const marker = L.marker(latLng, { 
+                    title: eventData.title,
+                    icon: airsoftIcon 
+                })
+                .addTo(map)
+                .bindTooltip(eventData.title, {
+                    permanent: false,
+                    direction: 'top'
+                })
+                .bindPopup(popupContent);
+
+                marker.on('click', () => {
+                    showEventDetails(eventData.id);
+                });
+
+                markers[eventData.id] = marker;
+            }
+        }
+
+        /**
+         * Supprime un marqueur de la carte.
+         * @param {string} eventId - ID de l'événement.
+         */
+        function removeMarker(eventId) {
+            if (markers[eventId]) {
+                map.removeLayer(markers[eventId]);
+                delete markers[eventId];
+            }
+        }
+
+        /**
+         * Initialise la carte Leaflet et les événements de la carte.
+         */
+        function initMap() {
+            const defaultLocation = [49.95, 4.73]; // Centre de la France/Belgique pour une vue initiale
+            
+            map = L.map(mapElement).setView(defaultLocation, 6); // Niveau de zoom plus large
+            
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+
+            geocoder = L.Control.Geocoder.nominatim();
+
+            // Gestion du clic pour créer un événement (maintenant conditionnel)
+            map.on('click', (e) => {
+                // ** LOGIQUE MODIFIÉE ICI **
+                if (isCreationMode) {
+                    if (!currentUserId || isGuestUser) {
+                        showNotification("Veuillez vous connecter pour créer un événement.", true);
+                        disableCreationMode();
+                        return;
+                    }
+
+                    const latLng = e.latlng;
+                    createEventModal.style.display = 'flex';
+
+                    // Réinitialiser le mode création après l'affichage de la modale
+                    disableCreationMode();
+
+                    // Nettoyage de l'ancien écouteur pour éviter les soumissions multiples
+                    createEventForm.onsubmit = null;
+                    createEventForm.onsubmit = async (e) => {
+                        e.preventDefault();
+                        
+                        const playersCount = parseInt(document.getElementById('event-players').value);
+                        if (isNaN(playersCount) || playersCount <= 0) {
+                            showNotification("Le nombre de joueurs doit être un nombre positif.", true);
+                            return;
+                        }
+
+                        const eventData = {
+                            title: document.getElementById('event-title').value,
+                            date: document.getElementById('event-date').value,
+                            time: document.getElementById('event-time').value,
+                            price: parseFloat(document.getElementById('event-price').value),
+                            players: playersCount,
+                            rules: document.getElementById('event-rules').value,
+                            bannerUrl: document.getElementById('event-banner-url').value,
+                            photoUrls: document.getElementById('event-photo-urls').value,
+                            location: {
+                                lat: latLng.lat,
+                                lng: latLng.lng
+                            },
+                            creatorId: currentUserId,
+                            signups: []
+                        };
+                        const success = await createEvent(eventData);
+                        if (success) {
+                            closeModal(createEventModal);
+                            createEventForm.reset();
+                        }
+                    };
+                }
+                // Si isCreationMode est false, le clic n'a pas d'effet (il reste juste un clic normal sur la carte)
+            });
+        }
+
+        /**
+         * Convertit une adresse en coordonnées géographiques.
+         * @param {string} address - Adresse à géocoder.
+         * @param {function} callback - Fonction de rappel pour traiter le résultat {lat, lng}.
+         */
+        function geocodeAddress(address, callback) {
+            geocoder.geocode(address, (results) => {
+                if (results && results.length > 0) {
+                    const result = results[0];
+                    callback({ lat: result.center.lat, lng: result.center.lng });
+                } else {
+                    callback(null);
+                }
+            });
+        }
+
+        // -------------------------------------------------------------------
+        // UI & MODALS LOGIC (LOGIQUE UI ET MODALES)
+        // -------------------------------------------------------------------
+
+        /**
+         * Active le mode de création d'événement (curseur et style du bouton).
+         */
+        function enableCreationMode() {
+            if (!currentUserId || isGuestUser) {
+                showNotification("Connectez-vous pour utiliser le mode création.", true);
+                return;
+            }
+            isCreationMode = true;
+            mapElement.style.cursor = 'crosshair';
+            createEventBtn.classList.add('btn-creation-active');
+            showNotification("Mode Création activé. Cliquez sur la carte pour placer l'événement.");
+        }
+
+        /**
+         * Désactive le mode de création d'événement (curseur et style du bouton).
+         */
+        function disableCreationMode() {
+            isCreationMode = false;
+            mapElement.style.cursor = 'default';
+            createEventBtn.classList.remove('btn-creation-active');
+        }
+
+        /**
+         * Affiche la modale des détails de l'événement.
+         * @param {string} eventId - ID de l'événement.
+         */
+        function showEventDetails(eventId) {
+            const eventData = events[eventId];
+            if (!eventData) {
+                showNotification("Désolé, les détails de l'événement n'ont pas pu être chargés.", true);
+                return;
+            }
+
+            // Mise à jour des champs de la modale
+            document.getElementById('details-title').textContent = eventData.title;
+            document.getElementById('details-date').textContent = new Date(eventData.date).toLocaleDateString();
+            document.getElementById('details-time').textContent = eventData.time;
+            document.getElementById('details-price').textContent = `${eventData.price}€`;
+            document.getElementById('details-players').textContent = eventData.players;
+            document.getElementById('details-rules').textContent = eventData.rules;
+
+            // Gestion de la bannière avec fallback
+            const bannerImg = document.getElementById('details-banner');
+            bannerImg.src = eventData.bannerUrl;
+            bannerImg.onerror = () => { bannerImg.src = `https://placehold.co/500x300/dc2626/ffffff?text=${eventData.title}`; };
+
+
+            // Affichage des photos
+            const photosContainer = document.getElementById('details-photos-container');
+            photosContainer.innerHTML = '';
+            const photoUrls = eventData.photoUrls ? eventData.photoUrls.split(',').map(url => url.trim()).filter(url => url) : [];
+            photoUrls.forEach(url => {
+                const img = document.createElement('img');
+                img.src = url;
+                img.alt = "Photo de l'événement";
+                img.className = 'w-full rounded-lg';
+                img.onerror = () => { img.src = 'https://placehold.co/200x150/4b5563/ffffff?text=Photo'; };
+                photosContainer.appendChild(img);
+            });
+
+            // Gestion de l'inscription
+            const currentSignups = eventData.signups ? eventData.signups.length : 0;
+            document.getElementById('details-signups-count').textContent = currentSignups;
+
+            const userSignups = eventData.signups || [];
+            const isUserSignedUp = userSignups.includes(currentUserId);
+            const signupBtn = document.getElementById('signup-event-btn');
+            
+            signupBtn.classList.remove('btn-primary', 'btn-secondary');
+
+            if (isGuestUser || !currentUserId) {
+                signupBtn.textContent = 'Se connecter pour s\'inscrire';
+                signupBtn.disabled = false;
+                signupBtn.classList.add('btn-secondary');
+            } else if (isUserSignedUp) {
+                signupBtn.textContent = 'Déjà inscrit';
+                signupBtn.disabled = true;
+                signupBtn.classList.add('btn-secondary');
+            } else {
+                signupBtn.textContent = 'S\'inscrire';
+                signupBtn.disabled = false;
+                signupBtn.classList.add('btn-primary');
+            }
+
+            // Écouteur pour l'inscription
+            signupBtn.onclick = () => {
+                if (isGuestUser || !currentUserId) {
+                    authModal.style.display = 'flex';
+                } else {
+                    signupForEvent(eventId);
+                }
+            };
+
+            eventDetailsModal.style.display = 'flex';
+        }
+
+
+        /**
+         * Met à jour la liste des événements dans le panneau latéral.
+         * @param {Array<object>} eventArray - Tableau des événements à afficher.
+         */
+        function updateEventList(eventArray) {
+            // Trier par date la plus proche (implémentation simple)
+            eventArray.sort((a, b) => new Date(a.date) - new Date(b.date));
+
+            eventsList.innerHTML = '';
+            eventArray.forEach(eventData => {
                 const li = document.createElement('li');
                 li.className = 'event-list-item';
-                li.textContent = eventData.title;
+                li.innerHTML = `
+                    <div class="font-semibold">${eventData.title}</div>
+                    <div class="text-xs text-gray-500">${new Date(eventData.date).toLocaleDateString()} - ${eventData.time}</div>
+                `;
                 li.addEventListener('click', () => {
-                    map.panTo(new google.maps.LatLng(eventData.location.lat, eventData.location.lng));
-                    map.setZoom(12);
+                    map.setView([eventData.location.lat, eventData.location.lng], 12);
                     eventListPanel.style.display = 'none';
                     isPanelVisible = false;
+                    showEventDetails(eventData.id);
                 });
                 eventsList.appendChild(li);
             });
         }
 
-        // Handle filtering by address
-        filterByAddressBtn.addEventListener('click', () => {
-            const address = locationFilterInput.value;
-            if (!address) {
-                showAlert("Veuillez entrer une adresse ou une ville.");
-                return;
-            }
-            filterStatus.textContent = 'Recherche en cours...';
-            const geocoder = new google.maps.Geocoder();
-            geocoder.geocode({ address: address }, (results, status) => {
-                if (status === 'OK') {
-                    const location = results[0].geometry.location;
-                    updateEventList({ lat: location.lat(), lng: location.lng() });
-                } else {
-                    filterStatus.textContent = 'Adresse non trouvée.';
-                    showAlert("L'adresse n'a pas pu être trouvée.");
-                }
-            });
-        });
+        /**
+         * Calcul de distance entre deux points Leaflet (Haversine Formula approx)
+         * @returns {number} Distance en km.
+         */
+        function getDistanceFromLatLonInKm(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const deg2rad = deg => deg * (Math.PI/180);
 
-        // Handle filtering by current location
-        filterByMyLocationBtn.addEventListener('click', () => {
-            if (navigator.geolocation) {
-                filterStatus.textContent = 'Obtention de votre position...';
-                navigator.geolocation.getCurrentPosition(
-                    (position) => {
-                        const location = {
-                            lat: position.coords.latitude,
-                            lng: position.coords.longitude
-                        };
-                        updateEventList(location);
-                        map.panTo(new google.maps.LatLng(location.lat, location.lng));
-                        map.setZoom(12);
-                    },
-                    (error) => {
-                        filterStatus.textContent = 'Erreur de géolocalisation.';
-                        showAlert("Erreur de géolocalisation. Veuillez autoriser l'accès à votre position.");
-                    }
+            const dLat = deg2rad(lat2 - lat1);
+            const dLon = deg2rad(lon2 - lon1); 
+            const a = 
+                Math.sin(dLat/2) * Math.sin(dLat/2) +
+                Math.cos(deg2rad(lat1)) * Math.cos(deg2rad(lat2)) * Math.sin(dLon/2) * Math.sin(dLon/2); 
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)); 
+            return R * c; 
+        }
+
+        /**
+         * Filtre la liste des événements par proximité au centre donné.
+         * @param {L.LatLng} center - Centre de la recherche.
+         */
+        function updateEventListWithLocationFilter(center) {
+            const filteredEvents = Object.values(events).filter(eventData => {
+                const distance = getDistanceFromLatLonInKm(
+                    center.lat, center.lng, 
+                    eventData.location.lat, eventData.location.lng
                 );
-            } else {
-                showAlert("Votre navigateur ne supporte pas la géolocalisation.");
-            }
-        });
-
-        // Handle event creation form submission
-        document.getElementById('event-form').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const location = JSON.parse(e.target.dataset.location);
-            const photoUrlsString = document.getElementById('event-photos').value;
-            const photoUrls = photoUrlsString.split(',').map(url => url.trim()).filter(url => url);
-
-            const eventData = {
-                title: document.getElementById('event-title').value,
-                bannerUrl: document.getElementById('event-banner').value,
-                photoUrls: photoUrls,
-                date: document.getElementById('event-date').value,
-                time: document.getElementById('event-time').value,
-                rules: document.getElementById('event-rules').value,
-                price: parseFloat(document.getElementById('event-price').value),
-                maxPlayers: parseInt(document.getElementById('event-players').value, 10),
-                location: location,
-                creatorId: currentUserId,
-                signups: []
-            };
-
-            try {
-                const collectionPath = `/artifacts/${appId}/public/data/events`;
-                const newEventRef = doc(collection(db, collectionPath));
-                await setDoc(newEventRef, eventData);
-                eventModal.style.display = 'none';
-                e.target.reset();
-                showAlert("Événement créé avec succès !");
-            } catch (error) {
-                console.error("Error creating event: ", error);
-                showAlert("Erreur lors de la création de l'événement. Veuillez réessayer.");
-            }
-        });
-
-        // Handle event signup
-        document.getElementById('signup-event-btn').addEventListener('click', async () => {
-            const eventId = detailsModal.dataset.eventId;
-            if (isGuestUser) {
-                showAlert("Veuillez vous connecter pour vous inscrire à un événement.");
-                return;
-            }
-            if (!currentUserId) {
-                showAlert("Veuillez vous connecter pour vous inscrire à un événement.");
-                return;
-            }
-            if (!events[eventId]) {
-                showAlert("Événement introuvable.");
-                return;
-            }
-
-            try {
-                const eventRef = doc(db, `/artifacts/${appId}/public/data/events`, eventId);
-                const eventData = events[eventId];
-                const currentSignups = eventData.signups;
-                const maxPlayers = eventData.maxPlayers;
-
-                if (currentSignups.length >= maxPlayers) {
-                    showAlert("Cet événement est complet.");
-                    return;
-                }
-                
-                if (currentSignups.includes(currentUserId)) {
-                    showAlert("Vous êtes déjà inscrit à cet événement.");
-                    return;
-                }
-
-                await updateDoc(eventRef, {
-                    signups: arrayUnion(currentUserId)
-                });
-                detailsModal.style.display = 'none';
-                showAlert("Vous êtes inscrit à cet événement !");
-            } catch (error) {
-                console.error("Error signing up: ", error);
-                showAlert("Erreur lors de l'inscription. Veuillez réessayer.");
-            }
-        });
-        
-        // Close modals
-        document.getElementById('cancel-event-btn').addEventListener('click', () => {
-            eventModal.style.display = 'none';
-        });
-        document.getElementById('cancel-details-btn').addEventListener('click', () => {
-            detailsModal.style.display = 'none';
-        });
-
-        // Function to show a custom alert box
-        function showAlert(message) {
-            const alertBox = document.getElementById('custom-alert');
-            const alertMessage = document.getElementById('alert-message');
-            alertMessage.textContent = message;
-            alertBox.style.display = 'block';
-            setTimeout(() => {
-                alertBox.style.display = 'none';
-            }, 3000);
-        }
-
-        // Function to show event details
-        function showEventDetails(eventId, eventData) {
-            document.getElementById('details-title').textContent = eventData.title;
-            document.getElementById('details-banner').src = eventData.bannerUrl;
-            document.getElementById('details-banner').onerror = function() {
-                this.src = "https://placehold.co/400x200/cccccc/ffffff?text=Image+non+disponible";
-            };
-            document.getElementById('details-date').textContent = eventData.date;
-            document.getElementById('details-time').textContent = eventData.time;
-            document.getElementById('details-rules').textContent = eventData.rules;
-            document.getElementById('details-price').textContent = `${eventData.price} €`;
-            document.getElementById('details-players').textContent = eventData.maxPlayers;
-            document.getElementById('details-signups').textContent = `${eventData.signups.length} / ${eventData.maxPlayers}`;
-            
-            const photosContainer = document.getElementById('details-photos');
-            photosContainer.innerHTML = '';
-            if (eventData.photoUrls && eventData.photoUrls.length > 0) {
-                eventData.photoUrls.forEach(url => {
-                    const img = document.createElement('img');
-                    img.src = url;
-                    img.alt = eventData.title;
-                    img.onerror = function() {
-                        this.src = "https://placehold.co/100x100/cccccc/ffffff?text=Image+non+disponible";
-                    };
-                    photosContainer.appendChild(img);
-                });
-            } else {
-                photosContainer.innerHTML = '<p class="text-gray-500">Pas de photos disponibles.</p>';
-            }
-
-            detailsModal.dataset.eventId = eventId;
-            detailsModal.style.display = 'flex';
-
-            const signupBtn = document.getElementById('signup-event-btn');
-            if (isGuestUser) {
-                signupBtn.textContent = 'Se connecter pour s\'inscrire';
-                signupBtn.classList.remove('btn-primary');
-                signupBtn.classList.add('btn-secondary');
-            } else {
-                signupBtn.textContent = 'S\'inscrire';
-                signupBtn.classList.remove('btn-secondary');
-                signupBtn.classList.add('btn-primary');
-            }
-        }
-
-        // Handle event list panel visibility
-        showEventsBtn.addEventListener('click', () => {
-            isPanelVisible = !isPanelVisible;
-            eventListPanel.style.display = isPanelVisible ? 'block' : 'none';
-        });
-
-        // Authentication event handlers
-        authButton.addEventListener('click', () => {
-            authModal.style.display = 'flex';
-        });
-
-        logoutButton.addEventListener('click', async () => {
-            await signOut(auth);
-            showAlert("Déconnexion réussie.");
-        });
-
-        document.getElementById('auth-register-btn').addEventListener('click', async () => {
-            const email = document.getElementById('auth-email').value;
-            const password = document.getElementById('auth-password').value;
-            try {
-                await createUserWithEmailAndPassword(auth, email, password);
-                authModal.style.display = 'none';
-                showAlert("Inscription réussie !");
-            } catch (error) {
-                const authError = document.getElementById('auth-error');
-                authError.textContent = `Erreur: ${error.message}`;
-            }
-        });
-
-        document.getElementById('auth-form').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const email = document.getElementById('auth-email').value;
-            const password = document.getElementById('auth-password').value;
-            try {
-                await signInWithEmailAndPassword(auth, email, password);
-                authModal.style.display = 'none';
-                showAlert("Connexion réussie !");
-            } catch (error) {
-                const authError = document.getElementById('auth-error');
-                authError.textContent = `Erreur: ${error.message}`;
-            }
-        });
-        
-        // Handle Google sign-in
-        document.getElementById('google-auth-btn').addEventListener('click', async () => {
-            const provider = new GoogleAuthProvider();
-            try {
-                await signInWithPopup(auth, provider);
-                authModal.style.display = 'none';
-                showAlert("Connexion avec Google réussie !");
-            } catch (error) {
-                const authError = document.getElementById('auth-error');
-                if (error.code === 'auth/popup-closed-by-user') {
-                    authError.textContent = 'La fenêtre de connexion a été fermée.';
-                } else if (error.code === 'auth/account-exists-with-different-credential') {
-                    authError.textContent = 'Un compte existe déjà avec cette adresse e-mail. Veuillez utiliser la méthode de connexion appropriée.';
-                } else {
-                    authError.textContent = `Erreur de connexion Google: ${error.message}`;
-                }
-            }
-        });
-
-        // Handle guest sign-in (anonymous)
-        document.getElementById('guest-auth-btn').addEventListener('click', async () => {
-            try {
-                await signInAnonymously(auth);
-                authModal.style.display = 'none';
-                showAlert("Connecté en tant qu'invité.");
-            } catch (error) {
-                console.error("Anonymous sign-in error:", error);
-                showAlert(`Erreur de connexion : ${error.message}`);
-            }
-        });
-
-        // Load Google Maps API dynamically
-        function loadMapsScript() {
-            // REMPLACEZ "VOTRE_CLÉ_API_ICI" par votre propre clé API Google Maps.
-            const googleMapsApiKey = "AIzaSyCOXVVA07BbVpPMiDPDoloJkyYx7Vq7cek"; 
-            const script = document.createElement('script');
-            script.src = `https://maps.googleapis.com/maps/api/js?key=${googleMapsApiKey}&callback=initMap&libraries=places,geocoding`;
-            script.async = true;
-            document.head.appendChild(script);
-        }
-        
-        // Listener for real-time events from Firestore
-        function listenToEvents() {
-            // Check if a listener is already attached to prevent duplicates
-            if (unsubscribe) {
-                console.log("Firestore listener already active. Skipping new listener.");
-                return;
-            }
-
-            const collectionPath = `/artifacts/${appId}/public/data/events`;
-            unsubscribe = onSnapshot(collection(db, collectionPath), (snapshot) => {
-                // Clear existing markers
-                for (let i = 0; i < markers.length; i++) {
-                    markers[i].setMap(null);
-                }
-                markers = [];
-                events = {};
-                
-                snapshot.forEach(doc => {
-                    const eventData = doc.data();
-                    const eventId = doc.id;
-                    events[eventId] = eventData;
-                    const latLng = eventData.location;
-
-                    const marker = new google.maps.Marker({
-                        position: latLng,
-                        map: map,
-                        title: eventData.title,
-                        icon: {
-                            url: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="red" /></svg>`,
-                            scaledSize: new google.maps.Size(25, 25)
-                        }
-                    });
-                    
-                    marker.set('eventId', eventId);
-                    marker.set('eventData', eventData);
-
-                    // Add click listener to show event details
-                    marker.addListener('click', () => {
-                        showEventDetails(eventId, eventData);
-                    });
-
-                    // Add hover listeners to show banner
-                    marker.addListener('mouseover', (e) => {
-                        clearTimeout(hoverTimeout);
-                        hoverEventBox.style.display = 'block';
-                        hoverEventBox.style.left = `${e.pixel.x}px`;
-                        hoverEventBox.style.top = `${e.pixel.y}px`;
-                        document.getElementById('hover-event-title').textContent = eventData.title;
-                        const hoverBannerImage = document.getElementById('hover-banner-image');
-                        hoverBannerImage.src = eventData.bannerUrl;
-                        hoverBannerImage.onerror = function() {
-                            this.src = "https://placehold.co/200x100/cccccc/ffffff?text=Image+non+disponible";
-                        };
-                    });
-                    marker.addListener('mouseout', () => {
-                        hoverTimeout = setTimeout(() => {
-                            hoverEventBox.style.display = 'none';
-                        }, 200);
-                    });
-                    
-                    markers.push(marker);
-                });
-                
-                updateEventList();
-            }, (error) => {
-                console.error("Error from snapshot listener: ", error);
-                showAlert(`Erreur de synchronisation des événements : ${error.message}`);
-                // Unsubscribe on error to prevent continuous retries
-                if (unsubscribe) {
-                    unsubscribe();
-                    unsubscribe = null;
-                }
+                return distance < 100; // Rayon de 100 km
             });
+            updateEventList(filteredEvents);
         }
-        
-        // Function to handle authentication and app initialization
+
+        // -------------------------------------------------------------------
+        // APP INITIALIZATION (INITIALISATION DE L'APP)
+        // -------------------------------------------------------------------
+
+        /**
+         * Configure Firebase et l'état d'authentification.
+         */
         async function setupApp() {
-            try {
-                // Tente de se connecter immédiatement en tant qu'invité ou avec le jeton initial.
-                if (initialAuthToken) {
-                    await signInWithCustomToken(auth, initialAuthToken);
-                } else {
-                    await signInAnonymously(auth);
-                }
-            } catch (e) {
-                console.error("Error during initial sign-in:", e);
-                // Le listener onAuthStateChanged gérera l'affichage de l'erreur
+            // 1. Initialisation de Firebase
+            if (!firebase.apps.length) {
+                firebase.initializeApp(firebaseConfig);
             }
-            
-            // Configure the listener for authentication state changes.
-            onAuthStateChanged(auth, (user) => {
+            auth = firebase.auth();
+            db = firebase.firestore(); 
+
+            // 2. Tentative de connexion initiale
+            try {
+                if (initialAuthToken) {
+                    await firebase.auth().signInWithCustomToken(initialAuthToken);
+                } else {
+                    await firebase.auth().signInAnonymously();
+                }
+            } catch (error) {
+                console.error("Erreur d'authentification initiale:", error);
+                showNotification("Erreur d'authentification. Veuillez réessayer.", true);
+            }
+
+            // 3. Écouteur d'état d'authentification (gère l'UI)
+            auth.onAuthStateChanged((user) => {
                 if (user) {
-                    console.log("User logged in. UID:", user.uid);
                     currentUserId = user.uid;
                     isGuestUser = user.isAnonymous;
-                    userIdDisplay.textContent = isGuestUser ? "ID Utilisateur: Mode Invité" : `ID Utilisateur: ${user.uid}`;
+
+                    if (isGuestUser) {
+                        userIdDisplay.textContent = 'Invité';
+                        createEventBtn.style.display = 'none'; 
+                        authButton.style.display = 'block'; 
+                        logoutButton.style.display = 'none';
+                    } else {
+                        userIdDisplay.textContent = `ID: ${currentUserId.substring(0, 4)}...`;
+                        createEventBtn.style.display = 'block';
+                        authButton.style.display = 'none';
+                        logoutButton.style.display = 'block';
+                    }
                     userIdDisplay.style.display = 'block';
-                    authModal.style.display = 'none';
-                    appControls.style.display = 'flex';
-                    mapElement.style.display = 'block';
-                    showEventsBtn.style.display = 'inline-block';
-                    logoutButton.style.display = 'block';
-                    authButton.style.display = 'none';
+                    showEventsBtn.style.display = 'block';
                     
-                    // Attach the Firestore listener only after successful auth
                     listenToEvents();
 
                 } else {
-                    console.log("No user is logged in.");
                     currentUserId = null;
                     isGuestUser = false;
-                    userIdDisplay.textContent = 'ID Utilisateur: Non connecté';
                     userIdDisplay.style.display = 'none';
-                    authModal.style.display = 'flex';
-                    appControls.style.display = 'flex';
-                    mapElement.style.display = 'none';
-                    showEventsBtn.style.display = 'none';
+                    createEventBtn.style.display = 'none';
+                    showEventsBtn.style.display = 'block'; 
                     logoutButton.style.display = 'none';
                     authButton.style.display = 'block';
                     
-                    // Unsubscribe from Firestore when the user logs out
                     if (unsubscribe) {
                         unsubscribe();
                         unsubscribe = null;
                     }
                 }
             });
+
+            // 4. Configuration des écouteurs de l'interface utilisateur
+            
+            // Fermeture des modales
+            document.querySelectorAll('.close-btn').forEach(btn => {
+                btn.onclick = (e) => {
+                    const modal = e.target.closest('.modal');
+                    if (modal) {
+                        closeModal(modal);
+                        // S'assurer que le mode création est désactivé si on ferme la modale
+                        if(modal.id === 'create-event-modal') {
+                            disableCreationMode(); 
+                        }
+                    }
+                };
+            });
+            window.onclick = (e) => {
+                if (e.target.classList.contains('modal')) {
+                    closeModal(e.target);
+                    // S'assurer que le mode création est désactivé si on clique à l'extérieur
+                    if(e.target.id === 'create-event-modal') {
+                        disableCreationMode(); 
+                    }
+                }
+            };
+
+            // HUD buttons
+            authButton.onclick = () => authModal.style.display = 'flex';
+            guestLoginBtn.onclick = () => {
+                auth.signInAnonymously().then(() => {
+                    closeModal(authModal);
+                }).catch(error => {
+                    showNotification("Erreur de connexion anonyme.", true);
+                    console.error("Erreur de connexion anonyme :", error);
+                });
+            };
+            logoutButton.onclick = () => auth.signOut();
+            
+            // NOUVEL ÉCOUTEUR POUR LE BOUTON CRÉER
+            createEventBtn.onclick = () => {
+                if (!currentUserId || isGuestUser) {
+                    showNotification("Veuillez vous connecter pour créer un événement.", true);
+                    authModal.style.display = 'flex';
+                } else {
+                    if (isCreationMode) {
+                        disableCreationMode();
+                        showNotification("Mode Création désactivé.");
+                    } else {
+                        enableCreationMode();
+                    }
+                }
+            };
+            
+            // Toggle Panel
+            showEventsBtn.onclick = () => {
+                isPanelVisible = !isPanelVisible;
+                eventListPanel.style.display = isPanelVisible ? 'block' : 'none';
+            };
+
+            // Filtres
+            filterByAddressBtn.onclick = () => {
+                const address = addressFilterInput.value;
+                if (address) {
+                    geocodeAddress(address, (coords) => {
+                        if (coords) {
+                            const center = L.latLng(coords.lat, coords.lng);
+                            map.setView(center, 12);
+                            updateEventListWithLocationFilter(center);
+                        } else {
+                            showNotification("Adresse non trouvée.", true);
+                        }
+                    });
+                }
+            };
+
+            getMyLocationBtn.onclick = () => {
+                if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(position => {
+                        const pos = L.latLng(position.coords.latitude, position.coords.longitude);
+                        map.setView(pos, 12);
+                        updateEventListWithLocationFilter(pos);
+                    }, () => {
+                        showNotification("Accès à la position refusé.", true);
+                    });
+                } else {
+                    showNotification("Géolocalisation non supportée.", true);
+                }
+            };
+            
+            filterByTitleBtn.onclick = () => {
+                const searchTerm = titleFilterInput.value.toLowerCase();
+                const filteredEvents = Object.values(events).filter(eventData => {
+                    return eventData.title.toLowerCase().includes(searchTerm);
+                });
+                updateEventList(filteredEvents);
+            };
+
+            resetFilterBtn.onclick = () => {
+                addressFilterInput.value = '';
+                titleFilterInput.value = '';
+                updateEventList(Object.values(events));
+            };
         }
-        
-        window.onload = function() {
-            // Load the map script once on page load.
-            loadMapsScript();
-            // Start the auth process after the map is ready.
+
+        // Point d'entrée de l'application
+        document.addEventListener('DOMContentLoaded', () => {
+            initMap();
             setupApp();
-        };
+        });
     </script>
 </body>
 </html>
