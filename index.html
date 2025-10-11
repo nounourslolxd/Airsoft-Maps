@@ -221,6 +221,7 @@
         let userId = null;
         let locationsRef; // Référence à la collection Firestore
         let allLocations = []; // Cache local pour les données Firestore
+        let isFirebaseActive = false; // Nouvelle variable d'état
 
         // Constantes et variables Leaflet
         const filterTabs = document.getElementById('filterTabs');
@@ -251,6 +252,11 @@
         // --- GESTION DU FLUX D'AJOUT DE MARQUEUR ---
 
         window.toggleMarkerPlacementMode = function() {
+            if (!isFirebaseActive) {
+                showModal("Mode Hors Ligne", "L'ajout de marqueurs est désactivé car la configuration de la base de données est absente.");
+                return;
+            }
+
             isAddingMarker = !isAddingMarker;
 
             if (isAddingMarker) {
@@ -299,8 +305,8 @@
         window.saveNewMarker = async function(event) {
             event.preventDefault(); 
 
-            if (!userId) {
-                showModal("Erreur", "L'utilisateur n'est pas encore authentifié. Veuillez patienter.");
+            if (!isFirebaseActive || !userId) {
+                showModal("Erreur", "Base de données non active. Impossible de sauvegarder.");
                 return;
             }
 
@@ -337,6 +343,12 @@
         // --- AUTHENTIFICATION ET FIRESTORE ---
 
         async function signInUser() {
+            if (!isFirebaseActive) {
+                userId = 'DEMO_USER_' + crypto.randomUUID().substring(0, 8);
+                userIdDisplay.textContent = `Mon ID: ${userId} (HORS LIGNE)`; 
+                return;
+            }
+
             return new Promise(resolve => {
                 onAuthStateChanged(auth, async (user) => {
                     if (!user) {
@@ -348,12 +360,12 @@
                             }
                         } catch (e) {
                             console.error("Échec de la connexion Firebase:", e);
-                            userId = crypto.randomUUID(); // Fallback ID
+                            userId = 'AUTH_ERROR_' + crypto.randomUUID().substring(0, 8); // Fallback ID après erreur
                         }
                     } 
                     
                     // L'utilisateur est maintenant connecté (anonyme ou via token)
-                    userId = auth.currentUser?.uid || crypto.randomUUID();
+                    userId = auth.currentUser?.uid || 'NO_AUTH_' + crypto.randomUUID().substring(0, 8);
                     // Mise à jour de l'affichage en bas à gauche
                     userIdDisplay.textContent = `Mon ID: ${userId}`; 
                     resolve();
@@ -363,6 +375,8 @@
         
         /** Configure l'écoute en temps réel des marqueurs Firestore */
         function setupRealtimeListener() {
+            if (!isFirebaseActive) return;
+
             // Requête pour écouter tous les documents de la collection publique
             const q = query(locationsRef);
 
@@ -393,90 +407,104 @@
         }
 
         async function initMap() {
-            // Initialisation de Firebase
-            const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-            const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
             
-            // Si la config est vide, on ne peut pas continuer.
-            if (Object.keys(firebaseConfig).length === 0) {
-                 showModal("Erreur", "Configuration Firebase manquante. Le système de sauvegarde ne fonctionnera pas.");
-                 return;
-            }
+            // 1. Initialisation de Firebase / Détection de la configuration
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+            let firebaseConfig = {};
 
             try {
-                app = initializeApp(firebaseConfig);
-                db = getFirestore(app);
-                auth = getAuth(app);
-                setLogLevel('Debug');
-                
-                // Définir la référence de la collection publique
-                locationsRef = collection(db, 'artifacts', appId, 'public', 'data', 'airsoft_locations');
-
-                // 1. Attendre que l'utilisateur soit connecté et que son ID soit défini
-                await signInUser(); 
-                
-                // 2. Initialiser la carte Leaflet
-                const FRANCE_CENTER = [46.603354, 1.888334]; 
-                const INITIAL_ZOOM = 6;
-                map = L.map('map').setView(FRANCE_CENTER, INITIAL_ZOOM);
-                map.attributionControl.setPrefix('Airsoft MAP');
-
-                markerLayer = new L.LayerGroup(); 
-                markerLayer.addTo(map);
-
-                addBaseLayer();
-                map.invalidateSize(); 
-
-                // 3. Démarrer l'écoute des marqueurs depuis Firestore
-                setupRealtimeListener();
-
-                // --- ATTACHEMENT DES ÉVÉNEMENTS ---
-
-                if (filterTabs) {
-                    filterTabs.addEventListener('click', (e) => {
-                        if (e.target.tagName === 'BUTTON') {
-                            document.querySelectorAll('.tab').forEach(btn => btn.classList.remove('active-tab'));
-                            e.target.classList.add('active-tab');
-                            renderMarkers(e.target.dataset.filter); // Rendu des marqueurs mis à jour
-                        }
-                    });
+                // Tente de parser la configuration
+                if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                    firebaseConfig = JSON.parse(__firebase_config);
                 }
-
-                mapTypeTabs.forEach(btn => {
-                    btn.addEventListener('click', () => {
-                        document.querySelectorAll('.map-type-tab').forEach(b => b.classList.remove('active-map-type-tab'));
-                        btn.classList.add('active-map-type-tab');
-                        setMapTileLayer(btn.dataset.mapType);
-                    });
-                });
-
-                addMarkerBtn.addEventListener('click', toggleMarkerPlacementMode);
-                addMarkerForm.addEventListener('submit', saveNewMarker);
-
-                map.on('click', (e) => {
-                    if (isAddingMarker) {
-                        const latlng = e.latlng;
-                        showAddMarkerForm(latlng.lat, latlng.lng);
-                        map.setView(latlng, map.getZoom() < 10 ? 14 : map.getZoom());
-                    }
-                });
-
-
-                document.addEventListener('keydown', (e) => {
-                    if (e.key === 'Escape') {
-                        if (addMarkerModal.classList.contains('hidden') && isAddingMarker) {
-                            toggleMarkerPlacementMode();
-                            showModal("Annulation", "Placement de marqueur annulé.");
-                        } else if (!addMarkerModal.classList.contains('hidden')) {
-                            closeAddMarkerModal();
-                            showModal("Annulation", "Saisie de marqueur annulée.");
-                        }
-                    }
-                });
             } catch (e) {
-                 console.error("Erreur critique d'initialisation (Firebase/Map):", e);
-                 showModal("Erreur Critique", "Échec de l'initialisation de l'application. Vérifiez la console pour les détails.");
+                console.warn("Erreur de parsing de la configuration Firebase. Utilisation du mode hors ligne.");
             }
+
+            // Détermine si Firebase est actif
+            if (Object.keys(firebaseConfig).length > 0) {
+                 try {
+                    app = initializeApp(firebaseConfig);
+                    db = getFirestore(app);
+                    auth = getAuth(app);
+                    setLogLevel('Debug');
+                    locationsRef = collection(db, 'artifacts', appId, 'public', 'data', 'airsoft_locations');
+                    isFirebaseActive = true;
+                } catch (e) {
+                    console.error("Échec de l'initialisation de Firebase malgré la configuration:", e);
+                    isFirebaseActive = false;
+                    showModal("Mode Hors Ligne Forcé", "Échec de l'initialisation de Firebase. La sauvegarde des marqueurs est désactivée.");
+                }
+            } else {
+                 showModal("Mode Hors Ligne", "Configuration Firebase manquante. Le système de sauvegarde ne fonctionnera pas, mais la carte est active.");
+            }
+            
+            // 2. Authentification (même si hors ligne, on génère un userId)
+            await signInUser(); 
+                
+            // 3. Initialiser la carte Leaflet
+            const FRANCE_CENTER = [46.603354, 1.888334]; 
+            const INITIAL_ZOOM = 6;
+            map = L.map('map').setView(FRANCE_CENTER, INITIAL_ZOOM);
+            map.attributionControl.setPrefix('Airsoft MAP');
+
+            markerLayer = new L.LayerGroup(); 
+            markerLayer.addTo(map);
+
+            addBaseLayer();
+            map.invalidateSize(); 
+
+            // 4. Démarrer l'écoute des marqueurs (uniquement si Firebase est actif)
+            if (isFirebaseActive) {
+                setupRealtimeListener();
+            } else {
+                // Si hors ligne, on pourrait charger des marqueurs de démonstration ici si on en avait
+                console.log("Démarrage en mode carte uniquement (sans base de données).");
+            }
+
+            // --- ATTACHEMENT DES ÉVÉNEMENTS ---
+
+            if (filterTabs) {
+                filterTabs.addEventListener('click', (e) => {
+                    if (e.target.tagName === 'BUTTON') {
+                        document.querySelectorAll('.tab').forEach(btn => btn.classList.remove('active-tab'));
+                        e.target.classList.add('active-tab');
+                        renderMarkers(e.target.dataset.filter); // Rendu des marqueurs mis à jour
+                    }
+                });
+            }
+
+            mapTypeTabs.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.map-type-tab').forEach(b => b.classList.remove('active-map-type-tab'));
+                    btn.classList.add('active-map-type-tab');
+                    setMapTileLayer(btn.dataset.mapType);
+                });
+            });
+
+            addMarkerBtn.addEventListener('click', toggleMarkerPlacementMode);
+            addMarkerForm.addEventListener('submit', saveNewMarker);
+
+            map.on('click', (e) => {
+                if (isAddingMarker) {
+                    const latlng = e.latlng;
+                    showAddMarkerForm(latlng.lat, latlng.lng);
+                    map.setView(latlng, map.getZoom() < 10 ? 14 : map.getZoom());
+                }
+            });
+
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    if (addMarkerModal.classList.contains('hidden') && isAddingMarker) {
+                        toggleMarkerPlacementMode();
+                        showModal("Annulation", "Placement de marqueur annulé.");
+                    } else if (!addMarkerModal.classList.contains('hidden')) {
+                        closeAddMarkerModal();
+                        showModal("Annulation", "Saisie de marqueur annulée.");
+                    }
+                }
+            });
         }
 
         function setMapTileLayer(type) {
