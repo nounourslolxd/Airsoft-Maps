@@ -197,6 +197,7 @@
         <button id="logoutButton" class="btn-secondary btn-base hidden">Déconnexion</button>
         
         <!-- Boutons d'action -->
+        <!-- Le bouton est caché par défaut et affiché par updateUIForUser si l'utilisateur est connecté (même localement) -->
         <button id="createEventBtn" class="btn-primary btn-base hidden">Créer Événement</button>
         <button id="showEventsBtn" class="btn-base hidden" style="background-color: #3b82f6; color: white; border-color: #2563eb;">Centrer Carte</button>
     </div>
@@ -569,6 +570,12 @@
          * Gère la sauvegarde d'un nouvel événement (Local).
          */
         function handleLocalSaveEvent(newEvent) {
+            // En mode simulation, l'invité local peut créer (pour test), mais le statut reste "Invité"
+            if (!currentUserId) {
+                 alertMessage("Erreur", "Tentative de création sans ID utilisateur local.");
+                 return;
+            }
+            
             const newId = crypto.randomUUID();
             const eventWithId = { ...newEvent, id: newId };
             localEvents.set(newId, eventWithId);
@@ -580,6 +587,7 @@
          * Gère la suppression d'un événement (Local).
          */
         function handleLocalDeleteEvent(eventId) {
+            // En mode local, on vérifie l'ID et on autorise la suppression même en tant qu'invité (mode simulation)
             const eventData = localEvents.get(eventId);
             if (eventData && eventData.creatorId === currentUserId) {
                 localEvents.delete(eventId);
@@ -606,9 +614,16 @@
                 return;
             }
 
-            if (isGuestUser || !currentUserId) {
-                 alertMessage("Accès Refusé", "Seuls les Agents Actifs peuvent créer des événements.");
+            // Si Firebase est disponible ET l'utilisateur est un VRAI invité, on refuse.
+            if (isFirebaseAvailable && isGuestUser) {
+                 alertMessage("Accès Refusé", "Les invités ne peuvent pas créer d'événements persistants. Veuillez vous connecter.");
                  return;
+            }
+            
+            // Note: En mode simulation (isFirebaseAvailable=false), on autorise la création pour le test.
+            if (!currentUserId) {
+                alertMessage("Erreur d'Authentification", "ID utilisateur non défini.");
+                return;
             }
 
             const newEvent = {
@@ -639,14 +654,15 @@
          */
         async function attemptInitialAuth(retries = 0) {
             if (!isFirebaseAvailable) {
-                 // Si Firebase est indisponible, simuler une connexion anonyme locale
+                 // MODE HORS LIGNE (Simulation locale)
                 updateUIForUser({ uid: localUserId, isAnonymous: true });
                 return;
             }
 
+            // MODE FIREBASE (Tentatives réelles)
             if (retries >= MAX_RETRIES) {
                 console.error("Échec de l'authentification initiale après plusieurs tentatives.");
-                alertMessage("Authentification", "Impossible de se connecter au service Firebase après plusieurs tentatives. Vérifiez la configuration.");
+                alertMessage("Authentification", "Impossible de se connecter au service Firebase après plusieurs tentatives.");
                 return;
             }
 
@@ -663,31 +679,45 @@
                 attemptInitialAuth(retries + 1);
             }
         }
+        
+        /**
+         * Simule la déconnexion pour le mode local
+         */
+        function handleLocalLogout() {
+            currentUserId = null;
+            isGuestUser = false;
+            updateUIForUser(null);
+            authModal.style.display = 'flex'; // Réafficher la modale pour se reconnecter
+        }
+
 
         /**
          * Met à jour l'interface utilisateur en fonction de l'état de l'utilisateur.
+         * @param {object | null} user - Objet utilisateur Firebase ou objet simulé {uid, isAnonymous}
          */
         function updateUIForUser(user) {
             if (user) {
+                // État connecté
                 currentUserId = user.uid;
                 isGuestUser = user.isAnonymous;
                 
                 authModal.style.display = 'none';
 
                 if (isGuestUser) {
-                    userStatusText.textContent = 'Statut: Invité (Lecture)';
+                    userStatusText.textContent = isFirebaseAvailable ? 'Statut: Invité (Lecture)' : 'Statut: Simulation Locale';
                     userStatusText.classList.remove('text-green-400');
                     userStatusText.classList.add('text-amber-400');
-                    authButton.classList.remove('hidden'); 
+                    authButton.classList.remove('hidden'); // Bouton Connexion reste visible pour un Invité (se connecter en non-invité)
                     
-                    // Si mode local, on est toujours invité mais on peut "créer" localement.
+                    // En mode simulation (non Firebase), on permet la création pour le test
                     createEventBtn.classList.remove('hidden'); 
+                    
                 } else {
                     userStatusText.textContent = 'Statut: Agent Actif';
                     userStatusText.classList.remove('text-amber-400');
                     userStatusText.classList.add('text-green-400');
                     createEventBtn.classList.remove('hidden');
-                    authButton.classList.add('hidden');
+                    authButton.classList.add('hidden'); // Bouton Connexion masqué
                 }
 
                 userIdFull.textContent = `ID: ${currentUserId}`;
@@ -701,25 +731,28 @@
                 }
 
             } else {
+                // État déconnecté
                 currentUserId = null;
                 isGuestUser = false;
+                
                 userIdDisplayPill.classList.add('hidden');
                 logoutButton.classList.add('hidden');
                 createEventBtn.classList.add('hidden');
                 authButton.classList.remove('hidden');
                 
                 if (isFirebaseAvailable) {
+                    // Si déconnecté de Firebase, on affiche la modale pour se reconnecter.
                     authModal.style.display = 'flex';
                     if (unsubscribe) {
                         unsubscribe();
                         unsubscribe = null;
                     }
                 } else {
-                    // En mode local, si l'utilisateur se déconnecte, on le remet en invité local
-                    attemptInitialAuth(0);
+                    // En mode local, on revient à l'état initial (modale visible)
+                    authModal.style.display = 'flex';
                 }
 
-                // Nettoyer les marqueurs
+                // Nettoyer les marqueurs (même s'ils sont locaux)
                 eventMarkers.forEach(marker => map.removeLayer(marker));
                 eventMarkers.clear();
             }
@@ -736,13 +769,21 @@
             if (!isFirebaseAvailable) {
                 console.warn("Configuration Firebase manquante. L'application fonctionne en mode hors ligne (non collaboratif).");
                 
-                authModalTitle.textContent = "Mode Hors Ligne";
-                authModalMessage.innerHTML = "La configuration de la base de données est manquante. Vous opérez en **mode carte seule**. Les événements créés ne seront pas persistants (non sauvegardés).";
+                authModalTitle.textContent = "Mode Simulation Hors Ligne";
+                authModalMessage.innerHTML = "La configuration de la base de données est manquante. Les événements créés ne seront **pas persistants** (non sauvegardés). Cliquez pour commencer la simulation.";
                 guestLoginBtn.textContent = "Commencer la Simulation";
-                authButton.onclick = () => attemptInitialAuth(0);
                 
-                // Forcer une "connexion" locale pour déverrouiller l'interface
-                attemptInitialAuth(0); 
+                // --- Gestionnaire des clics pour le mode HORS LIGNE ---
+                authButton.onclick = () => authModal.style.display = 'flex';
+                guestLoginBtn.onclick = () => {
+                    closeModal('authModal');
+                    attemptInitialAuth(0); // Simule la connexion
+                };
+                logoutButton.onclick = handleLocalLogout; // Gère la déconnexion locale
+
+                // Afficher la modale initiale pour démarrer la simulation
+                authModal.style.display = 'flex'; 
+
             } else {
                 try {
                     // 3. Initialisation de Firebase
@@ -757,17 +798,21 @@
                         updateUIForUser(user);
                     });
 
-                    // 5. Gestionnaire des clics pour Firebase
+                    // 5. Gestionnaire des clics pour FIREBASE
                     authButton.onclick = () => authModal.style.display = 'flex';
                     guestLoginBtn.onclick = () => {
                         closeModal('authModal');
                         attemptInitialAuth(0); // Connexion anonyme via Firebase
                     };
+                    logoutButton.onclick = () => signOut(auth); // Déconnexion Firebase réelle
+                    
+                    // Tente l'authentification initiale (token ou anonyme)
+                    attemptInitialAuth(0); 
 
                 } catch (error) {
                     console.error("Erreur critique lors de l'initialisation de Firebase:", error);
                     loadingOverlay.textContent = `Erreur critique BDD: ${error.message}`;
-                    // Désactiver BDD et passer en mode local en cas d'erreur
+                    // En cas d'erreur Firebase, basculer en mode local
                     isFirebaseAvailable = false;
                     setupApp();
                     return;
@@ -775,10 +820,9 @@
             }
 
             // 6. Gestionnaires d'événements universels
-            logoutButton.onclick = () => isFirebaseAvailable ? signOut(auth) : updateUIForUser(null);
             
             createEventBtn.onclick = () => {
-                if (isGuestUser && isFirebaseAvailable) {
+                if (isFirebaseAvailable && isGuestUser) {
                     alertMessage("Accès Refusé", "Les invités ne peuvent pas créer d'événements persistants. Veuillez vous connecter.");
                     return;
                 }
